@@ -1,0 +1,33 @@
+# Céu de Aço
+
+Jogo original de combate aéreo para navegador (nome, missões, armas e som próprios). O caça do jogador é modelado no F-22 real.
+Não usar arte, áudio ou nomes de jogos comerciais.
+
+## Como rodar
+- Tudo está em `index.html` (HTML + CSS + JS em um arquivo só). Three.js r128 e GLTFLoader vêm de CDN.
+- Abrir por servidor local, não por `file://` (o modelo 3D não carrega por arquivo): `python3 -m http.server 8000` e abrir `http://localhost:8000`.
+- `f22/` é o modelo 3D do caça (glTF). Sem ele o jogo usa o avião desenhado por código (`raptorModel()`).
+
+## Convenções
+- Eixos: Y para cima, frente = −Z, direita = +X. Unidades em metros e m/s.
+- Estado do jogador: objeto `P` (pos, q, speed, thr, eng, nz, gear, gearT, onGround, airT, stall...). `P.q` é o próprio quaternion da malha.
+- Idioma do jogo e dos comentários: português do Brasil.
+- Manter um arquivo só; preferir mudanças pequenas e testadas.
+
+## Onde fica cada coisa em index.html
+- Terreno: `Hraw()` (mapa de cânion), `H()`, `ground()`, `slopeAt()`, `forestAt()`, `buildWorld()` (malha, shader de rocha, mar, nuvens), `TREES`.
+- Avião: `raptorModel()` (reserva), `loadJetModel()` (glTF, trem de pouso, superfícies de comando), `moveSurfaces()`, `flameUpd()`.
+- Voo: `updatePlayer(dt)` — corrida no chão, decolagem, comando por carga G, estol, ar rarefeito, motor, pouso.
+- Câmeras: `CAMS`, `camSafe()`. Áudio: WebAudio sintetizado. HUD: funções `txt`, unidades em `setUnits`.
+- Missões: `MISSIONS` (0 = voo livre). Vitória exige pousar e parar na base.
+
+## Testes
+- `tests/*.py` usam Playwright + Chrome sem tela. Eles geram `test.html` trocando as URLs de CDN por `tests/vendor/`.
+- Os caminhos dentro dos scripts (`/home/claude/game`, `/home/claude/test`) são do ambiente antigo: ajustar antes de rodar.
+- Ganchos de teste na página: `window.__noLoop`, `window.__noRender`, `window.__game` (step, startMission, P, K, state), `window.__dbg` (camera, renderer, scene, H).
+
+## Pendências e cuidados
+- Modelo `f22/`: "F22 RAPTOR", por sxnneh (Sketchfab), licença Sketchfab Standard. Provavelmente não permite redistribuir os arquivos: não subir em repositório público sem conferir os termos.
+- Desempenho no celular não foi medido depois das últimas melhorias de água, nuvens, terreno e árvores.
+- Áudio nunca foi conferido de ouvido. Missões com inimigos não foram reequilibradas após o novo modelo de voo.
+- Pouso aceita toque a até 135 m/s; os bocais do modelo não se movem; números de voo são calibrados, não dados reais.
