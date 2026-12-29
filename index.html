@@ -1429,11 +1429,22 @@ const freeScale=()=>clamp(Math.min(freeP.y-ground(freeP.x,freeP.z),freeP.distanc
 function freeDolly(m){ freeP.addScaledVector(freeDir(_v),m*freeScale()); freeClamp(); }                                    // aproxima (m>0) ou afasta: anda na direção do olhar
 function freePan(dx,dy){ const k=freeScale()*.002; freeP.x-=Math.cos(freeYaw)*dx*k; freeP.z-=Math.sin(freeYaw)*dx*k; freeP.y+=dy*k; freeClamp(); }   // desloca de lado e para cima, como quem arrasta a cena
 function freeClamp(){ freeP.x=clamp(freeP.x,-30000,30000); freeP.z=clamp(freeP.z,-30000,30000); freeP.y=clamp(freeP.y,ground(freeP.x,freeP.z)+3,12000); }   // teto de 12 km: acima disso a névoa esconde o chão
-function freeToJet(){ if(camMode!==8) nextCam(8); const hl=Math.hypot(fwd.x,fwd.z)||1;                                     // leva a câmera livre para trás e acima do avião, olhando para ele
+let freeTrack=false;   // câmera livre parada num ponto do terreno, acompanhando o avião com o olhar (duplo clique); arrastar para girar solta
+const freeAim=()=>{ _v.copy(P.pos).sub(freeP).normalize(); freeYaw=Math.atan2(_v.x,-_v.z); freePitch=clamp(Math.asin(clamp(_v.y,-1,1)),-1.5,1.5); };
+// Duplo clique na câmera livre: acha o ponto do terreno debaixo do cursor (marcha ao longo do raio da câmera), leva a câmera para 15 m acima dele e aponta para o avião
+function freeGoTo(cx,cy){
+  const r=glc.getBoundingClientRect(), o=camera.position, d=_v2.set((cx-r.left)/r.width*2-1,1-(cy-r.top)/r.height*2,.5).unproject(camera).sub(o).normalize();
+  let t0=0, t=0, hit=false;
+  while(t<70000){ t0=t; t+=Math.max(4,t*.01); if(o.y+d.y*t<ground(o.x+d.x*t,o.z+d.z*t)){ hit=true; break; } }
+  if(!hit) return false;                                                                    // céu: nada a fazer
+  for(let k=0;k<20;k++){ const m=(t0+t)/2; if(o.y+d.y*m<ground(o.x+d.x*m,o.z+d.z*m)) t=m; else t0=m; }
+  const x=o.x+d.x*t, z=o.z+d.z*t; freeP.set(x,ground(x,z)+15,z); freeClamp(); freeTrack=true; freeAim(); return true;
+}
+function freeToJet(){ if(camMode!==8) nextCam(8); freeTrack=false; const hl=Math.hypot(fwd.x,fwd.z)||1;                                     // leva a câmera livre para trás e acima do avião, olhando para ele
   freeP.set(P.pos.x-fwd.x/hl*70,P.pos.y+22,P.pos.z-fwd.z/hl*70); freeClamp(); _v.copy(P.pos).sub(freeP).normalize(); freeYaw=Math.atan2(_v.x,-_v.z); freePitch=Math.asin(clamp(_v.y,-1,1)); }
 function nextCam(i,dir){ let m=i; if(m===undefined){ const n=CAMSEQ.length; let k=CAMSEQ.indexOf(camMode); do{ k=(k+(dir||1)+n)%n; m=CAMSEQ[k]; }while(!camOk(m)); } else if(!camOk(m)) return;
   if(camMode!==3&&camMode!==4&&camMode!==8) camPrev=camMode; camMode=m; flyPos=null; lookA=lookP=0; lookZ=1;
-  if(m===8){ freeP.copy(camera.position); camera.getWorldDirection(_v); freeYaw=Math.atan2(_v.x,-_v.z); freePitch=Math.asin(clamp(_v.y,-1,1)); } }   // a câmera livre parte de onde a câmera anterior estava
+  if(m===8){ freeTrack=false; freeP.copy(camera.position); camera.getWorldDirection(_v); freeYaw=Math.atan2(_v.x,-_v.z); freePitch=Math.asin(clamp(_v.y,-1,1)); } }   // a câmera livre parte de onde a câmera anterior estava
 
 /* ---------- missões (roteiros próprios) ---------- */
 const MISSIONS=[
@@ -1588,13 +1599,16 @@ function syncThrottle(){ const h=160*P.thr; $('thrKnob').style.bottom=(15+h)+'px
 (function screenControl(){
   // Toque em qualquer área livre da tela = manche: o ponto onde o dedo encosta vira o centro, e o arrasto é o comando.
   // Na câmera Órbita, a metade esquerda continua sendo o manche e a direita gira a câmera (pinça = zoom). Mouse: só gira a Órbita.
-  const st=$('stick'), kn=$('knob'), pts=new Map(); let pinch=0, sx0=0, sy0=0;
+  const st=$('stick'), kn=$('knob'), pts=new Map(); let pinch=0, sx0=0, sy0=0, tapT=-1e9, tapX=0, tapY=0;
   const playing=()=>state==='play'&&!paused;
   glc.addEventListener('pointerdown',e=>{
     if(!playing()) return;
     const touch=e.pointerType!=='mouse', orbit=touch?(REP.on||camMode===5&&e.clientX>innerWidth*.45):true;   // mouse: arrastar gira a câmera em qualquer modo
     try{glc.setPointerCapture(e.pointerId);}catch(_){}
-    if(orbit){ pts.set(e.pointerId,{x:e.clientX,y:e.clientY,pan:e.button===2||e.shiftKey}); pinch=0; }   // botão direito ou Shift: desloca a câmera livre em vez de girar
+    if(orbit){
+      if(REP.on&&camMode===8&&e.button===0&&!e.shiftKey&&pts.size===0){                      // duplo clique ou dois toques no terreno: a câmera livre vai para lá
+        if(e.timeStamp-tapT<380&&Math.hypot(e.clientX-tapX,e.clientY-tapY)<30){ freeGoTo(e.clientX,e.clientY); tapT=-1e9; } else{ tapT=e.timeStamp; tapX=e.clientX; tapY=e.clientY; } }
+      pts.set(e.pointerId,{x:e.clientX,y:e.clientY,mv:0,pan:e.button===2||e.shiftKey}); pinch=0; }   // botão direito ou Shift: desloca a câmera livre em vez de girar
     else if(touch&&stickId===null){ stickId=e.pointerId; sx0=e.clientX; sy0=e.clientY; st.style.left=sx0+'px'; st.style.top=sy0+'px'; st.style.display='block'; kn.style.transform=''; }
     e.preventDefault();
   });
@@ -1606,7 +1620,7 @@ function syncThrottle(){ const h=160*P.thr; $('thrKnob').style.bottom=(15+h)+'px
     const p=pts.get(e.pointerId); if(!p||!playing()) return;
     if(pts.size===1){
       if(camMode===5){ orbA+=(e.clientX-p.x)*.008; orbP=clamp(orbP+(e.clientY-p.y)*.006,-1.35,1.45); orbAuto=false; }
-      else if(camMode===8){ if(p.pan) freePan(e.clientX-p.x,e.clientY-p.y); else{ freeYaw+=(e.clientX-p.x)*.004; freePitch=clamp(freePitch-(e.clientY-p.y)*.004,-1.5,1.5); } }
+      else if(camMode===8){ p.mv+=Math.abs(e.clientX-p.x)+Math.abs(e.clientY-p.y); if(p.pan) freePan(e.clientX-p.x,e.clientY-p.y); else if(p.mv>8){ freeTrack=false; freeYaw+=(e.clientX-p.x)*.004; freePitch=clamp(freePitch-(e.clientY-p.y)*.004,-1.5,1.5); } }
       else{ lookA-=(e.clientX-p.x)*.007; lookP=clamp(lookP+(e.clientY-p.y)*.005,-1.35,1.35); }
     }
     const mdx=e.clientX-p.x, mdy=e.clientY-p.y; p.x=e.clientX; p.y=e.clientY;
@@ -1617,7 +1631,7 @@ function syncThrottle(){ const h=160*P.thr; $('thrKnob').style.bottom=(15+h)+'px
   const end=e=>{ if(e.pointerId===stickId){ stickId=null; stickX=stickY=0; st.style.display='none'; } pts.delete(e.pointerId); pinch=0; };
   glc.addEventListener('pointerup',end); glc.addEventListener('pointercancel',end);
   glc.addEventListener('wheel',e=>{ if(!playing()) return; if(camMode===5){ orbD=clamp(orbD*Math.exp(e.deltaY*.0012),9,260); orbAuto=false; } else if(camMode===8) freeDolly(-clamp(e.deltaY,-300,300)*.0025); else lookZ=clamp(lookZ*Math.exp(e.deltaY*.0012),.22,5); e.preventDefault(); },{passive:false});
-  glc.addEventListener('dblclick',()=>{ lookA=lookP=0; lookZ=1; });   // duplo clique devolve a câmera ao centro
+  glc.addEventListener('dblclick',()=>{ if(camMode===8) return; lookA=lookP=0; lookZ=1; });   // duplo clique devolve a câmera ao centro
 })();
 
 /* ---------- atualização ---------- */
@@ -1915,7 +1929,7 @@ function updateCamera(dt){
     const cp=Math.cos(freePitch), d=_v.set(Math.sin(freeYaw)*cp,Math.sin(freePitch),-Math.cos(freeYaw)*cp), sp=Math.max(150,freeScale()*.6)*(FK.ShiftLeft||FK.ShiftRight?5:1)*dt;   // mais alto, anda mais rápido
     const mv=(FK.KeyW?1:0)-(FK.KeyS?1:0), sd=(FK.KeyD?1:0)-(FK.KeyA?1:0), ud=(FK.KeyR?1:0)-(FK.KeyF?1:0);
     freeP.addScaledVector(d,mv*sp); freeP.x+=Math.cos(freeYaw)*sd*sp; freeP.z+=Math.sin(freeYaw)*sd*sp; freeP.y+=ud*sp;
-    freeClamp(); freeDir(d);
+    freeClamp(); if(freeTrack) freeAim(); freeDir(d);
     camera.position.copy(freeP); camera.lookAt(_v2.copy(freeP).add(d));
   }else if(!P.alive){
     // câmera do acidente: fica do lado de fora da encosta, acima do ponto da queda, balançando devagar
@@ -2142,7 +2156,7 @@ function drawHUD(mode){
 const card=$('card');
 function show(html){ card.innerHTML=html; $('panel').style.display='flex'; $('touch').style.display='none'; card.scrollTop=0; }
 const KEYS='<div class="keys"><b>W S / ↑ ↓</b><span>arfagem (S ou ↓ puxa o nariz)</span><b>A D / ← →</b><span>rolagem</span><b>Q E</b><span>leme</span><b>R F / + −</b><span>potência + / − (acima de 90% liga o pós-combustor)</span><b>B</b><span>freio aerodinâmico e de roda enquanto segurar · Ctrl+B trava e destrava</span><b>6 7 8 9 / 0</b><span>potência direto em 60, 70, 80, 90% / 0%</span>'+
- '<b>Espaço</b><span>disparar</span><b>Tab</b><span>trocar arma</span><b>T</b><span>próximo alvo</span><b>C / X</b><span>próxima câmera / câmera anterior</span><b>1–5</b><span>câmera direta (na Órbita: arrastar gira; roda, vírgula ou ponto dá zoom)</span><b>U</b><span>mostrar ou esconder o HUD</span><b>V</b><span>flares</span><b>G</b><span>trem de pouso (recolher e baixar)</span><b>P</b><span>pausa</span><b>H</b><span>mostrar ou fechar esta lista de teclas</span><b>Mouse</b><span>arrastar gira a câmera em volta do avião, roda dá zoom, duplo clique centraliza</span><b>Replay</b><span>Espaço pausa · ← → voltam e avançam 10 s · ↑ ↓ velocidade · C X 1–5 câmeras · L câmera livre (roda aproxima e afasta, arrastar gira, botão direito ou Shift+arrastar desloca, W A S D andam, R F sobem e descem) · Esc sai</span></div>';
+ '<b>Espaço</b><span>disparar</span><b>Tab</b><span>trocar arma</span><b>T</b><span>próximo alvo</span><b>C / X</b><span>próxima câmera / câmera anterior</span><b>1–5</b><span>câmera direta (na Órbita: arrastar gira; roda, vírgula ou ponto dá zoom)</span><b>U</b><span>mostrar ou esconder o HUD</span><b>V</b><span>flares</span><b>G</b><span>trem de pouso (recolher e baixar)</span><b>P</b><span>pausa</span><b>H</b><span>mostrar ou fechar esta lista de teclas</span><b>Mouse</b><span>arrastar gira a câmera em volta do avião, roda dá zoom, duplo clique centraliza</span><b>Replay</b><span>Espaço pausa · ← → voltam e avançam 10 s · ↑ ↓ velocidade · C X 1–5 câmeras · L câmera livre (roda aproxima e afasta, arrastar gira, botão direito ou Shift+arrastar desloca, duplo clique no terreno leva a câmera para lá olhando o avião, W A S D andam, R F sobem e descem) · Esc sai</span></div>';
 function setPause(v){
   paused=v;
   if(v){ card.innerHTML='<h2>PAUSA</h2><p>'+MISSIONS[mIndex].name+'</p><button class="go" data-resume="1">CONTINUAR</button><button class="go ghost" data-go="'+mIndex+'">REINICIAR</button>'+(REC&&REC.dt.length?'<button class="go ghost" data-rep="1">REPLAY</button>':'')+'<button class="go ghost" data-menu="1">SAIR PARA O MENU</button>'+unitsHTML();
@@ -2265,8 +2279,12 @@ function repSync(){
 function repHud(){
   const cx=Wd/2, y=Ht-($('rep').offsetHeight||53)-13;   // logo acima da barra, que pode quebrar em duas linhas em tela estreita
   txt(REP.leave?'VOLTANDO PARA A MISSÃO…':REP.seek!==null?'POSICIONANDO…':REP.i>=REC.dt.length?'REPLAY · FIM DA GRAVAÇÃO':REP.paused?'REPLAY · PAUSADO':'REPLAY'+(REP.speed!==1?' · '+String(REP.speed).replace('.',',')+'×':''),cx,y,13,'#ffb347','center');
-  if(camMode===8) txt(isTouch?'livre: 1 dedo gira · pinça = zoom · 2 dedos deslocam':'câmera livre: roda aproxima e afasta · arrastar gira · botão direito ou Shift+arrastar desloca · W A S D andam · AVIÃO volta para o caça',cx,y-16*U,10,'#e6f2ee','center');
+  if(camMode===8) txt(isTouch?'livre: 1 dedo gira · pinça = zoom · 2 dedos deslocam · 2 toques no terreno: ir para lá':'câmera livre: roda aproxima e afasta · arrastar gira · botão direito ou Shift+arrastar desloca · duplo clique no terreno: ir para lá, olhando o avião',cx,y-16*U,10,'#e6f2ee','center');
   if(REP.bad) txt('o replay divergiu da partida original',cx,y-32*U,10,C_WARN,'center');
+  if(camMode===8&&P.alive){                                                                  // marca o avião, que de longe vira um ponto
+    const s=project(P.pos), dm=camera.position.distanceTo(P.pos);
+    if(s.on&&dm>250){ const r=9*U; hx.strokeStyle='#ffb347'; hx.lineWidth=1.5; hx.beginPath(); hx.arc(s.x,s.y,r,0,6.2832); hx.stroke(); txt(distTxt(dm),s.x,s.y-r-5*U,10,'#ffb347','center'); }
+  }
 }
 function repKey(e){
   const c=e.code; let ok=true; if(REP.leave){ e.preventDefault(); return; }
