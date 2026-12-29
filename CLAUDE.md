@@ -19,6 +19,7 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 - Voo: `updatePlayer(dt)` — corrida no chão, decolagem, comando por carga G, estol, ar rarefeito, motor, pouso.
 - Câmeras: `CAMS`, `camSafe()`. Áudio: WebAudio sintetizado. Trilha sonora: `musicTick()`, `muStep()` (notas em `MU_CH` e `MU_LEAD`), volume em `MUSV`. HUD: funções `txt`, unidades em `setUnits`.
 - Missões: `MISSIONS` (0 = voo livre). Vitória exige pousar e parar na base.
+- Armamento: escolhido no briefing (`armory()`), limitado pelos compartimentos (`LD_MAIN`, `LD_SIDE`, `LD_COST`, cargas prontas em `LD_PRE`); `getLoad(i)` devolve a carga salva da missão.
 
 ## Testes
 - `tests/*.py` usam Playwright + Chrome sem tela. Eles geram `test.html` trocando as URLs de CDN por `tests/vendor/`.
@@ -27,5 +28,5 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 
 ## Pendências e cuidados
 - Desempenho no celular não foi medido depois das últimas melhorias de água, nuvens, terreno e árvores.
-- Áudio nunca foi conferido de ouvido. Missões com inimigos não foram reequilibradas após o novo modelo de voo.
+- Áudio nunca foi conferido de ouvido. Missões com inimigos não foram reequilibradas após o novo modelo de voo. Também não foram reequilibradas para o armamento limitado (no máximo 8 armas).
 - Pouso aceita toque a até 135 m/s; os bocais do modelo não se movem; números de voo são calibrados, não dados reais.

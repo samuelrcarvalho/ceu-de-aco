@@ -60,6 +60,11 @@ button{font:inherit;color:inherit;cursor:pointer}
 .keys b{color:var(--hud);font-weight:600}
 details{margin-top:12px;font-size:13px} summary{cursor:pointer;color:var(--hud)}
 .stat{display:grid;grid-template-columns:1fr auto;gap:4px 14px;font-size:13.5px;margin:10px 0}
+.arm{display:grid;grid-template-columns:1fr 40px 30px 40px;align-items:center;gap:6px;margin:7px 0;font-size:13.5px}
+.arm small{display:block;opacity:.7;font-size:11px;margin-top:1px} .arm>b{text-align:center;font-size:17px;color:var(--hud)}
+.arm button{height:36px;border-radius:8px;border:1px solid var(--line);background:rgba(141,255,192,.08);color:var(--hud);font-weight:700;font-size:18px}
+.arm button[disabled]{opacity:.3;cursor:default}
+.slots{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin:6px 0 2px} .slots i{height:9px;border-radius:3px;border:1px solid var(--line)} .slots i.on{background:var(--hud)}
 </style>
 <div id="panel"><div id="card"></div></div>
 <style>
@@ -833,6 +838,18 @@ const WEAP=[
   {id:'bomb',name:'GBU-32 JDAM',     max:4}
 ];
 const ENM={speed:540,turn:0.9,life:11,dmg:30};
+/* ARMAMENTO POR COMPARTIMENTO: as armas vão dentro da fuselagem, então só se leva o que cabe. Cada compartimento lateral leva 1 VESPA.
+   O principal (barriga) tem 6 espaços: a LANÇA ocupa 1; a GBU-32 e o ARPÃO ocupam 2 cada. A carga é escolhida no briefing e fica salva por missão. */
+const LD_MAIN=6, LD_SIDE=2, LD_COST={rd:1,ag:2,bomb:2};
+const LD_ROWS=[{id:'rd',n:'LANÇA',d:'míssil ar-ar de médio alcance · 1 espaço'},{id:'bomb',n:'GBU-32 JDAM',d:'bomba guiada, solo e navios · 2 espaços'},{id:'ag',n:'ARPÃO',d:'míssil ar-solo, solo e navios · 2 espaços'}];
+const LD_PRE=[{n:'SUPERIORIDADE AÉREA',d:'6 LANÇA',l:{ir:2,rd:6,ag:0,bomb:0}},{n:'ATAQUE',d:'2 GBU-32 + 2 LANÇA',l:{ir:2,rd:2,ag:0,bomb:2}},{n:'ATAQUE PESADO',d:'2 GBU-32 + 1 ARPÃO',l:{ir:2,rd:0,ag:1,bomb:2}}];
+const ldUsed=l=>l.rd*LD_COST.rd+l.ag*LD_COST.ag+l.bomb*LD_COST.bomb;
+const ldOk=l=>!!l&&['ir','rd','ag','bomb'].every(k=>Number.isInteger(l[k])&&l[k]>=0)&&l.ir<=LD_SIDE&&ldUsed(l)<=LD_MAIN;
+const ldRec=i=>/solo|naval/i.test(MISSIONS[i].type)?2:0;   // carga recomendada: ataque pesado contra alvos de superfície, superioridade aérea no resto
+let LOADS={}, loadNow={ir:0,rd:0,ag:0,bomb:0}; try{ LOADS=JSON.parse(localStorage.getItem('ceudeaco_carga')); }catch(e){} if(!LOADS||typeof LOADS!=='object') LOADS={};
+function getLoad(i){ const l=LOADS[i]; return ldOk(l)?l:Object.assign({},LD_PRE[ldRec(i)].l); }
+function setLoad(i,l){ if(!ldOk(l)) return; LOADS[i]=l; try{ localStorage.setItem('ceudeaco_carga',JSON.stringify(LOADS)); }catch(e){} }
+const ldTxt=l=>[[l.ir,'VESPA'],[l.rd,'LANÇA'],[l.bomb,'GBU-32'],[l.ag,'ARPÃO']].filter(a=>a[0]).map(a=>a[0]+' '+a[1]).join(' · ')||'só o canhão';
 let ammo=[],flares=0;
 const CAMS=['COCKPIT','PERSEGUIÇÃO','PASSAGEM','ALVO','ARMA','ÓRBITA','PERSEGUIÇÃO 2','HUD'];
 const CAMSEQ=[0,7,1,2,3,4,5,6];   // ordem do C/X: a câmera HUD (visão do piloto com simbologia de voo) vem logo depois da COCKPIT
@@ -1390,7 +1407,7 @@ function toggleGear(){
   if(!P.gear&&P.gearT>.5&&P.speed>170){ say('Rápido demais para baixar o trem (máx. '+spdTxt(170)+')',true); return; }
   P.gear=!P.gear;
 }
-function nextWeapon(){ wIdx=(wIdx+1)%WEAP.length; lockT=0; beep(660,.05,.04); }
+function nextWeapon(){ do{ wIdx=(wIdx+1)%WEAP.length; }while(wIdx&&!loadNow[WEAP[wIdx].id]); lockT=0; beep(660,.05,.04); }   // pula as armas que não foram carregadas
 // ALVO só existe com alvo selecionado e ARMA só com míssil ou bomba em voo: sem isso, o C (avança) e o X (volta) pulam essas câmeras; quando acabam, volta para a câmera anterior (camPrev)
 const camOk=m=>m===3?!!(tgt&&tgt.alive):m===4?!!(lastWeapon&&lastWeapon.alive):true;
 let camPrev=1;
@@ -1478,7 +1495,7 @@ function startMission(i){
   mIndex=i; M={}; mTime=0; endRes=null; endT=0; msgs=[]; stats={shots:0,kills:0};
   P.q.set(0,0,0,1); P.speed=260; P.thr=.7; P.hp=100; P.fuel=FUEL_MAX; P.alive=true; P.mesh.visible=true; P.brk=0; brakeLock=false; bayReset();
   prevF.set(0,0,-1); P.rotW=0; P.g=1; P.nz=1; P.wr=0; P.wy=0; P.eng=0; P.hum=0; P.vap=0; P.sup=false; for(const t of trails) t.pts.length=0;
-  ammo=WEAP.map(w=>w.max); flares=20; wIdx=1; tgt=null; lockT=0; lastWeapon=null; flyPos=null; hitFlash=0;
+  loadNow=getLoad(i); ammo=WEAP.map(w=>w.id==='gun'?w.max:loadNow[w.id]||0); flares=20; wIdx=0; for(let k=1;k<WEAP.length;k++) if(ammo[k]>0){ wIdx=k; break; } tgt=null; lockT=0; lastWeapon=null; flyPos=null; hitFlash=0;
   MISSIONS[i].setup();
   if(!M.base) M.base=addGround('base',0,12500,{team:0,hp:9999,name:'Porto Âmbar'});
   // decolagem: avião parado na cabeceira sul da pista, apontado para o norte
@@ -2075,7 +2092,7 @@ function drawHUD(mode){
     txt('ALVO',ex,ey,9,C_HUD,'right'); ey+=15*U; txt(tgt.name,ex,ey,12,tgt.air?C_WARN:C_GND,'right'); ey+=14*U;
     txt(distTxt(d)+' · '+Math.max(0,Math.round(tgt.hp/tgt.maxhp*100))+'%',ex,ey,10,C_HUD,'right'); ey+=20*U;
   }else{ txt('SEM ALVO',ex,ey,10,C_HUD,'right'); ey+=20*U; }
-  for(let i=0;i<WEAP.length;i++){ const on=i===wIdx; hx.globalAlpha=on?1:.5;
+  for(let i=0;i<WEAP.length;i++){ if(i&&!loadNow[WEAP[i].id]) continue; const on=i===wIdx; hx.globalAlpha=on?1:.5;
     txt((on?'▶ ':'')+WEAP[i].name+'  '+ammo[i],ex,ey,on?11:9.5,ammo[i]?C_HUD:C_WARN,'right'); ey+=14*U; }
   hx.globalAlpha=1; txt('FLARES '+flares,ex,ey+2*U,9.5,C_HUD,'right'); ey+=18*U;
   txt('CAM '+CAMS[mode],ex,ey,9.5,'#e6f2ee','right');
@@ -2106,7 +2123,22 @@ function briefing(i){
   const m=MISSIONS[i]; state='brief';
   show('<div class="sub">MISSÃO '+(i+1)+' · '+m.type.toUpperCase()+'</div><h2>'+m.name+'</h2><p>'+m.brief+'</p><ul>'+m.goals.map(g=>'<li>'+g+'</li>').join('')+'<li>Voltar e pousar em Porto Âmbar: a missão só termina com o avião parado na base</li></ul>'+
    '<p style="opacity:.8">Trave o alvo (ALVO), mantenha-o perto do nariz até aparecer TRAVADO e dispare. Mísseis VESPA e LANÇA só travam em alvos aéreos; o ARPÃO, só em alvos de superfície.</p>'+
-   '<button class="go" data-go="'+i+'">DECOLAR</button><button class="go ghost" data-menu="1">VOLTAR</button>');
+   '<p><b style="color:var(--hud)">Armamento:</b> '+ldTxt(getLoad(i))+' · canhão</p>'+
+   '<button class="go" data-go="'+i+'">DECOLAR</button><button class="go ghost" data-arm="'+i+'">ARMAMENTO</button><button class="go ghost" data-menu="1">VOLTAR</button>');
+}
+// Tela de armamento: − e + por arma, medidor de espaços do compartimento principal e três cargas prontas
+let armI=0;
+function armory(i,keep){
+  armI=i; const m=MISSIONS[i], l=getLoad(i), used=ldUsed(l), rec=ldRec(i), sc=keep?card.scrollTop:0;
+  const row=(id,n,d)=>{ const up=Object.assign({},l); up[id]++; return '<div class="arm"><span><b>'+n+'</b><small>'+d+'</small></span><button data-ld="'+id+',-1"'+(l[id]>0?'':' disabled')+'>−</button><b>'+l[id]+'</b><button data-ld="'+id+',1"'+(ldOk(up)?'':' disabled')+'>+</button></div>'; };
+  let h='<div class="sub">MISSÃO '+(i+1)+' · ARMAMENTO</div><h2>'+m.name+'</h2><p style="opacity:.8">As armas vão dentro da fuselagem: só se leva o que cabe nos compartimentos. Cada bomba ou míssil ar-solo ocupa o lugar de dois mísseis de médio alcance.</p>';
+  h+='<p style="margin:12px 0 2px"><b style="color:var(--hud)">Compartimentos laterais</b> · '+l.ir+'/'+LD_SIDE+'</p>'+row('ir','VESPA','míssil ar-ar de curto alcance · 1 por lado');
+  h+='<p style="margin:12px 0 2px"><b style="color:var(--hud)">Compartimento principal</b> · '+used+'/'+LD_MAIN+' espaços</p><div class="slots">'; for(let k=0;k<LD_MAIN;k++) h+='<i'+(k<used?' class="on"':'')+'></i>'; h+='</div>';
+  for(const r of LD_ROWS) h+=row(r.id,r.n,r.d);
+  h+='<p style="margin:12px 0 2px"><b style="color:var(--hud)">Cargas prontas</b></p>';
+  LD_PRE.forEach((p,k)=>{ h+='<button class="mbtn" data-pre="'+k+'"><b>'+p.n+'</b><small>'+p.d+' + 2 VESPA'+(k===rec?' · recomendada para esta missão':'')+'</small></button>'; });
+  h+='<p style="font-size:12px;opacity:.7">Canhão: 480 tiros, sempre a bordo. Não há como rearmar em voo.</p><button class="go" data-go="'+i+'">DECOLAR</button><button class="go ghost" data-brief="'+i+'">VOLTAR AO BRIEFING</button>';
+  show(h); card.scrollTop=sc;
 }
 function debrief(){
   state='end'; const r=endRes, t=Math.floor(mTime);
@@ -2121,7 +2153,10 @@ function debrief(){
 }
 card.addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b||b.disabled) return;
-  if(b.dataset.m!==undefined) briefing(+b.dataset.m);
+  if(b.dataset.ld){ const a=b.dataset.ld.split(','), l=Object.assign({},getLoad(armI)); l[a[0]]+=+a[1]; setLoad(armI,l); armory(armI,true); }
+  else if(b.dataset.pre!==undefined){ setLoad(armI,Object.assign({},LD_PRE[+b.dataset.pre].l)); armory(armI,true); }
+  else if(b.dataset.arm!==undefined) armory(+b.dataset.arm);
+  else if(b.dataset.m!==undefined) briefing(+b.dataset.m);
   else if(b.dataset.brief!==undefined) briefing(+b.dataset.brief);
   else if(b.dataset.go!==undefined) startMission(+b.dataset.go);
   else if(b.dataset.unit||b.dataset.dev||b.dataset.voo){ if(b.dataset.dev) setDev(!DEV); else if(b.dataset.voo) setArc(b.dataset.voo==='arc'); else setUnits(b.dataset.unit==='imp'); if(state==='play') setPause(true); else { menu(); const c=$('cfg'); if(c) c.open=true; } }
