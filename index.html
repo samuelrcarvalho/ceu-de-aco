@@ -860,8 +860,8 @@ function getLoad(i){ const l=LOADS[i]; return ldOk(l)?l:Object.assign({},LD_PRE[
 function setLoad(i,l){ if(!ldOk(l)) return; LOADS[i]=l; try{ localStorage.setItem('ceudeaco_carga',JSON.stringify(LOADS)); }catch(e){} }
 const ldTxt=l=>[[l.ir,'VESPA'],[l.rd,'LANÇA'],[l.bomb,'GBU-32'],[l.ag,'ARPÃO']].filter(a=>a[0]).map(a=>a[0]+' '+a[1]).join(' · ')||'só o canhão';
 let ammo=[],flares=0;
-const CAMS=['COCKPIT','PERSEGUIÇÃO','PASSAGEM','ALVO','ARMA','ÓRBITA','PERSEGUIÇÃO 2','HUD','LIVRE'];
-const CAMSEQ=[0,7,1,2,3,4,5,6,8];   // ordem do C/X: a câmera HUD (visão do piloto com simbologia de voo) vem logo depois da COCKPIT
+const CAMS=['COCKPIT','PERSEGUIÇÃO','PASSAGEM','ALVO','ARMA','ÓRBITA','PERSEGUIÇÃO 2','HUD','LIVRE','ROTA'];
+const CAMSEQ=[0,7,1,2,3,4,5,6,9,8];   // ordem do C/X: a câmera HUD (visão do piloto com simbologia de voo) vem logo depois da COCKPIT
 const sndSpd=alt=>340-Math.min(Math.max(alt,0),11000)*.0041;
 // CONFIGURAÇÕES: unidades métricas (km/h, m, km) ou imperiais (nós, pés, milhas náuticas)
 let IMP=false; try{ IMP=localStorage.getItem('ceudeaco_unid')==='imp'; }catch(e){}
@@ -1420,7 +1420,7 @@ function toggleGear(){
 }
 function nextWeapon(){ do{ wIdx=(wIdx+1)%WEAP.length; }while(wIdx&&!loadNow[WEAP[wIdx].id]); lockT=0; beep(660,.05,.04); }   // pula as armas que não foram carregadas
 // ALVO só existe com alvo selecionado e ARMA só com míssil ou bomba em voo: sem isso, o C (avança) e o X (volta) pulam essas câmeras; quando acabam, volta para a câmera anterior (camPrev)
-const camOk=m=>m===3?!!(tgt&&tgt.alive):m===4?!!(lastWeapon&&lastWeapon.alive):m===8?REP.on:true;   // a câmera LIVRE só existe no replay
+const camOk=m=>m===3?!!(tgt&&tgt.alive):m===4?!!(lastWeapon&&lastWeapon.alive):m>=8?REP.on:true;   // as câmeras LIVRE e ROTA só existem no replay
 let camPrev=1;
 const FK={}, freeP=new THREE.Vector3(); let freeYaw=0, freePitch=0;   // câmera livre: teclas seguradas, posição e direção
 // Passeio pelo cenário na câmera livre: o passo de cada gesto cresce com a altura sobre o chão e com a distância até o avião (rente ao solo ou colado no caça anda metros; lá de cima, quilômetros)
@@ -1443,7 +1443,7 @@ function freeGoTo(cx,cy){
 function freeToJet(){ if(camMode!==8) nextCam(8); freeTrack=false; const hl=Math.hypot(fwd.x,fwd.z)||1;                                     // leva a câmera livre para trás e acima do avião, olhando para ele
   freeP.set(P.pos.x-fwd.x/hl*70,P.pos.y+22,P.pos.z-fwd.z/hl*70); freeClamp(); _v.copy(P.pos).sub(freeP).normalize(); freeYaw=Math.atan2(_v.x,-_v.z); freePitch=Math.asin(clamp(_v.y,-1,1)); }
 function nextCam(i,dir){ let m=i; if(m===undefined){ const n=CAMSEQ.length; let k=CAMSEQ.indexOf(camMode); do{ k=(k+(dir||1)+n)%n; m=CAMSEQ[k]; }while(!camOk(m)); } else if(!camOk(m)) return;
-  if(camMode!==3&&camMode!==4&&camMode!==8) camPrev=camMode; camMode=m; flyPos=null; lookA=lookP=0; lookZ=1;
+  if(camMode!==3&&camMode!==4&&camMode<8) camPrev=camMode; camMode=m; flyPos=null; lookA=lookP=0; lookZ=1;
   if(m===8){ freeTrack=false; freeP.copy(camera.position); camera.getWorldDirection(_v); freeYaw=Math.atan2(_v.x,-_v.z); freePitch=Math.asin(clamp(_v.y,-1,1)); } }   // a câmera livre parte de onde a câmera anterior estava
 
 /* ---------- missões (roteiros próprios) ---------- */
@@ -1626,11 +1626,12 @@ function syncThrottle(){ const h=160*P.thr; $('thrKnob').style.bottom=(15+h)+'px
     const mdx=e.clientX-p.x, mdy=e.clientY-p.y; p.x=e.clientX; p.y=e.clientY;
     if(pts.size>=2){ const a=[...pts.values()], d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);
       if(camMode===8){ if(pinch>0) freeDolly((d-pinch)*.006); freePan(mdx/2,mdy/2); pinch=d; }   // câmera livre no toque: pinça aproxima e afasta, dois dedos deslocam
+      else if(camMode===9){ if(pinch>0&&d>0) rtD=clamp(rtD*pinch/d,150,3000); pinch=d; }
       else{ if(pinch>0&&d>0) orbD=clamp(orbD*pinch/d,9,260); pinch=d; orbAuto=false; } }
   });
   const end=e=>{ if(e.pointerId===stickId){ stickId=null; stickX=stickY=0; st.style.display='none'; } pts.delete(e.pointerId); pinch=0; };
   glc.addEventListener('pointerup',end); glc.addEventListener('pointercancel',end);
-  glc.addEventListener('wheel',e=>{ if(!playing()) return; if(camMode===5){ orbD=clamp(orbD*Math.exp(e.deltaY*.0012),9,260); orbAuto=false; } else if(camMode===8) freeDolly(-clamp(e.deltaY,-300,300)*.0025); else lookZ=clamp(lookZ*Math.exp(e.deltaY*.0012),.22,5); e.preventDefault(); },{passive:false});
+  glc.addEventListener('wheel',e=>{ if(!playing()) return; if(camMode===5){ orbD=clamp(orbD*Math.exp(e.deltaY*.0012),9,260); orbAuto=false; } else if(camMode===8) freeDolly(-clamp(e.deltaY,-300,300)*.0025); else if(camMode===9) rtD=clamp(rtD*Math.exp(e.deltaY*.0012),150,3000); else lookZ=clamp(lookZ*Math.exp(e.deltaY*.0012),.22,5); e.preventDefault(); },{passive:false});
   glc.addEventListener('dblclick',()=>{ if(camMode===8) return; lookA=lookP=0; lookZ=1; });   // duplo clique devolve a câmera ao centro
 })();
 
@@ -1918,6 +1919,19 @@ function chaseCam2(dt){
   camera.position.copy(P.pos).add(off); camSafe(P.pos);
   camera.up.set(0,1,0); if(turned||lookZ<.6) camera.lookAt(P.pos); else camera.lookAt(camera.position.x+dir.x*100,camera.position.y+dir.y*100-10,camera.position.z+dir.z*100);
 }
+/* Câmera ROTA (só no replay): bem atrás do avião, na linha da trajetória, olhando para ele. O rumo da câmera segue o do avião com atraso,
+   então nas curvas dá para vê-lo virar e avançar à frente. Anda com o tempo da simulação: com o replay pausado, fica parada. */
+let rtA=0, rtLast=-1, rtD=600;
+function routeCam(dt){
+  const hl=P.vel.x*P.vel.x+P.vel.z*P.vel.z, ta=hl>4?Math.atan2(P.vel.x,-P.vel.z):Math.atan2(fwd.x,-fwd.z), st=mTime-rtLast;
+  if(st<0||st>.25) rtA=ta;                                                             // acabou de entrar ou o replay saltou: começa alinhada
+  else{ let d=ta-rtA; d-=Math.round(d/(2*Math.PI))*2*Math.PI; rtA+=d*(1-Math.exp(-.9*st)); }
+  rtLast=mTime;
+  if(K.zin) rtD*=Math.exp(-1.6*dt); if(K.zout) rtD*=Math.exp(1.6*dt); rtD=clamp(rtD,150,3000);
+  const off=_v2.set(-Math.sin(rtA)*rtD,rtD*.16,Math.cos(rtA)*rtD);
+  if(Math.abs(lookA)+Math.abs(lookP)>.02){ off.applyQuaternion(_lq.setFromAxisAngle(AY,lookA)); _lax.set(Math.cos(rtA),0,Math.sin(rtA)).applyQuaternion(_lq); off.applyQuaternion(_lq.setFromAxisAngle(_lax,lookP)); }
+  camera.position.copy(P.pos).add(off); camSafe(P.pos); camera.lookAt(P.pos);
+}
 function updateCamera(dt){
   if(!camOk(camMode)) nextCam(camPrev);
   let mode=camMode, fov=65;
@@ -1940,6 +1954,7 @@ function updateCamera(dt){
     camera.position.copy(P.pos).addScaledVector(up,1.3).addScaledVector(fwd,-2); camera.quaternion.copy(P.q).multiply(_lq.setFromAxisAngle(AY,clamp(lookA,-2.6,2.6))).multiply(_lq.setFromAxisAngle(AX,-clamp(lookP,-1.1,1.1))); fov=clamp(72*lookZ,20,95);   // cabine: o mouse vira a cabeça
   }else if(mode===1){ chaseCam(dt);
   }else if(mode===6){ chaseCam2(dt);
+  }else if(mode===9){ routeCam(dt);
   }else if(mode===2){
     const ss=P.speed>sndSpd(P.pos.y);   // supersônico: a câmera espera mais depois da passagem, para dar tempo de ouvir o estrondo e o motor
     if(!flyPos||flyPos.distanceTo(P.pos)>1500||_v.copy(flyPos).sub(P.pos).dot(fwd)<-400){
@@ -2156,7 +2171,7 @@ function drawHUD(mode){
 const card=$('card');
 function show(html){ card.innerHTML=html; $('panel').style.display='flex'; $('touch').style.display='none'; card.scrollTop=0; }
 const KEYS='<div class="keys"><b>W S / ↑ ↓</b><span>arfagem (S ou ↓ puxa o nariz)</span><b>A D / ← →</b><span>rolagem</span><b>Q E</b><span>leme</span><b>R F / + −</b><span>potência + / − (acima de 90% liga o pós-combustor)</span><b>B</b><span>freio aerodinâmico e de roda enquanto segurar · Ctrl+B trava e destrava</span><b>6 7 8 9 / 0</b><span>potência direto em 60, 70, 80, 90% / 0%</span>'+
- '<b>Espaço</b><span>disparar</span><b>Tab</b><span>trocar arma</span><b>T</b><span>próximo alvo</span><b>C / X</b><span>próxima câmera / câmera anterior</span><b>1–5</b><span>câmera direta (na Órbita: arrastar gira; roda, vírgula ou ponto dá zoom)</span><b>U</b><span>mostrar ou esconder o HUD</span><b>V</b><span>flares</span><b>G</b><span>trem de pouso (recolher e baixar)</span><b>P</b><span>pausa</span><b>H</b><span>mostrar ou fechar esta lista de teclas</span><b>Mouse</b><span>arrastar gira a câmera em volta do avião, roda dá zoom, duplo clique centraliza</span><b>Replay</b><span>Espaço pausa · ← → voltam e avançam 10 s · ↑ ↓ velocidade · C X 1–5 câmeras · L câmera livre (roda aproxima e afasta, arrastar gira, botão direito ou Shift+arrastar desloca, duplo clique no terreno leva a câmera para lá olhando o avião, W A S D andam, R F sobem e descem) · Esc sai</span></div>';
+ '<b>Espaço</b><span>disparar</span><b>Tab</b><span>trocar arma</span><b>T</b><span>próximo alvo</span><b>C / X</b><span>próxima câmera / câmera anterior</span><b>1–5</b><span>câmera direta (na Órbita: arrastar gira; roda, vírgula ou ponto dá zoom)</span><b>U</b><span>mostrar ou esconder o HUD</span><b>V</b><span>flares</span><b>G</b><span>trem de pouso (recolher e baixar)</span><b>P</b><span>pausa</span><b>H</b><span>mostrar ou fechar esta lista de teclas</span><b>Mouse</b><span>arrastar gira a câmera em volta do avião, roda dá zoom, duplo clique centraliza</span><b>Replay</b><span>Espaço pausa · ← → voltam e avançam 10 s · ↑ ↓ velocidade · C X 1–5 câmeras · 6 câmera de rota (de trás e de longe, roda muda a distância) · L câmera livre (roda aproxima e afasta, arrastar gira, botão direito ou Shift+arrastar desloca, duplo clique no terreno leva a câmera para lá olhando o avião, W A S D andam, R F sobem e descem) · Esc sai</span></div>';
 function setPause(v){
   paused=v;
   if(v){ card.innerHTML='<h2>PAUSA</h2><p>'+MISSIONS[mIndex].name+'</p><button class="go" data-resume="1">CONTINUAR</button><button class="go ghost" data-go="'+mIndex+'">REINICIAR</button>'+(REC&&REC.dt.length?'<button class="go ghost" data-rep="1">REPLAY</button>':'')+'<button class="go ghost" data-menu="1">SAIR PARA O MENU</button>'+unitsHTML();
@@ -2266,7 +2281,7 @@ function repExit(){ if(!REP.on||REP.leave) return; if(REP.ret==='pause'&&REP.i<R
 function repLeave(){
   REP.on=false; REP.leave=false; REP.seek=null; REP.paused=false; repUI(false);
   for(const k in K) K[k]=false; for(const k in FK) FK[k]=false; stickX=stickY=0;
-  if(camMode===8) camMode=camPrev; lookA=lookP=0; lookZ=1;
+  if(camMode>=8) camMode=camPrev; lookA=lookP=0; lookZ=1;
   if(REP.ret==='end'){ ARC=REP.arc0; brakeLock=false; state='end'; show(REP.card0); }   // replay aberto no fim da missão: volta para a tela de resultado
   else{ if(Math.abs(P.pos.x+P.pos.y+P.pos.z-REP.chk0)>1e-6) REP.bad=true; setPause(true);
     if(REP.bad) card.insertAdjacentHTML('afterbegin','<p style="color:var(--warn)">O replay não reproduziu a partida com exatidão; a posição do avião pode ter mudado um pouco.</p>'); }
@@ -2280,8 +2295,9 @@ function repHud(){
   const cx=Wd/2, y=Ht-($('rep').offsetHeight||53)-13;   // logo acima da barra, que pode quebrar em duas linhas em tela estreita
   txt(REP.leave?'VOLTANDO PARA A MISSÃO…':REP.seek!==null?'POSICIONANDO…':REP.i>=REC.dt.length?'REPLAY · FIM DA GRAVAÇÃO':REP.paused?'REPLAY · PAUSADO':'REPLAY'+(REP.speed!==1?' · '+String(REP.speed).replace('.',',')+'×':''),cx,y,13,'#ffb347','center');
   if(camMode===8) txt(isTouch?'livre: 1 dedo gira · pinça = zoom · 2 dedos deslocam · 2 toques no terreno: ir para lá':'câmera livre: roda aproxima e afasta · arrastar gira · botão direito ou Shift+arrastar desloca · duplo clique no terreno: ir para lá, olhando o avião',cx,y-16*U,10,'#e6f2ee','center');
+  if(camMode===9) txt(isTouch?'rota: pinça muda a distância · 1 dedo gira':'câmera de rota: roda muda a distância · arrastar gira · duplo clique centraliza',cx,y-16*U,10,'#e6f2ee','center');
   if(REP.bad) txt('o replay divergiu da partida original',cx,y-32*U,10,C_WARN,'center');
-  if(camMode===8&&P.alive){                                                                  // marca o avião, que de longe vira um ponto
+  if(camMode>=8&&P.alive){                                                                  // marca o avião, que de longe vira um ponto
     const s=project(P.pos), dm=camera.position.distanceTo(P.pos);
     if(s.on&&dm>250){ const r=9*U; hx.strokeStyle='#ffb347'; hx.lineWidth=1.5; hx.beginPath(); hx.arc(s.x,s.y,r,0,6.2832); hx.stroke(); txt(distTxt(dm),s.x,s.y-r-5*U,10,'#ffb347','center'); }
   }
@@ -2292,7 +2308,7 @@ function repKey(e){
   else if(c==='ArrowLeft'){ if(!e.repeat) repSeek(repAt(repNow()-10)); } else if(c==='ArrowRight'){ if(!e.repeat) repSeek(repAt(repNow()+10)); }
   else if(c==='ArrowUp') repSpeed(1); else if(c==='ArrowDown') repSpeed(-1);
   else if(c==='KeyC') nextCam(); else if(c==='KeyX') nextCam(undefined,-1); else if(c==='KeyL') nextCam(8); else if(c==='KeyU') setHud(!HUDON);
-  else if(/^Digit[1-5]$/.test(c)) nextCam(+c.slice(5)-1);
+  else if(/^Digit[1-5]$/.test(c)) nextCam(+c.slice(5)-1); else if(c==='Digit6') nextCam(9);
   else if(c==='Comma') K.zin=true; else if(c==='Period') K.zout=true;
   else if(/^(Key[WASDRF]|Shift(Left|Right))$/.test(c)) FK[c]=true; else ok=false;
   if(ok) e.preventDefault();
