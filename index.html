@@ -22,6 +22,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 <style>
 #touch{position:fixed;inset:0;display:none;pointer-events:none}
 #touch>*{pointer-events:auto}
+#flareBtn.warn{background:#ffb347;color:#10161c;border-color:#ffb347}
 #stick{position:absolute;left:0;top:0;width:132px;height:132px;margin:-66px 0 0 -66px;border-radius:50%;border:2px solid var(--line);background:rgba(141,255,192,.07);display:none;pointer-events:none!important}
 #thr{position:absolute;left:14px;bottom:16px;width:58px;height:190px;border-radius:12px;border:1.5px solid var(--line);background:rgba(9,20,30,.5);touch-action:none}
 #thr::before{content:'';position:absolute;left:0;right:0;top:0;height:10%;border-radius:11px 11px 0 0;background:rgba(255,179,71,.28)}
@@ -38,7 +39,7 @@ button{font:inherit;color:inherit;cursor:pointer}
   <div id="thr"><div id="thrFill"></div><div id="thrKnob">POT</div></div>
   <div id="btns">
     <button data-a="cam">CAM</button><button data-a="hud">HUD</button><button data-a="target">ALVO</button><button data-a="weapon">ARMA</button>
-    <button data-a="flare">FLARE</button><button data-a="gear" id="gearBtn">TREM</button><button data-a="pause">PAUSA</button>
+    <button data-a="flare" id="flareBtn">FLARE</button><button data-a="gear" id="gearBtn">TREM</button><button data-a="pause">PAUSA</button>
     <button data-k="brake">FREIO</button><button class="fire" data-k="fire">FOGO</button>
   </div>
 </div>
@@ -1325,6 +1326,18 @@ function bombMesh(){
     bombTpl=new THREE.Group(); bombTpl.add(piv);
   }catch(e){} },undefined,()=>{});
 })();
+// Zona de lançamento da GBU-32: refaz, em passos de 0,1 s, a queda guiada de uma bomba solta agora (mesmas contas de updateProjectiles) e vê se ela cai a menos de 50 m do alvo
+function bombReach(t){
+  let x=P.pos.x, y=P.pos.y, z=P.pos.z, vx=P.vel.x-up.x*6, vy=P.vel.y-up.y*6, vz=P.vel.z-up.z*6, tt=0; const h=.1, vh=Math.max(60,Math.hypot(P.vel.x,P.vel.z)), gy=t.pos.y;
+  if(y-gy<60) return false;
+  while(y>gy&&tt<60){
+    tt+=h; vy-=22*h;
+    if(tt>.5){ const hgt=Math.max(1,y-gy), tg=Math.max(.4,(vy+Math.sqrt(vy*vy+44*hgt))/22), dx=t.pos.x-x, dz=t.pos.z-z, dl=Math.hypot(dx,dz)||1, vd=Math.max(dl/tg,Math.min(vh,Math.sqrt(24*dl)));
+      let ax=(dx/dl*vd-vx)*3, az=(dz/dl*vd-vz)*3; const al=Math.hypot(ax,az), k=al>20?20/al:1; vx+=ax*k*h; vz+=az*k*h; }
+    x+=vx*h; y+=vy*h; z+=vz*h;
+  }
+  return Math.hypot(t.pos.x-x,t.pos.z-z)<50;
+}
 function release(w,bay){
   // a arma nasce na boca do compartimento (coordenadas do avião) e herda a velocidade dele
   const side=bay==='sideR'?1:bay==='sideL'?-1:0; bayAlt=-bayAlt;
@@ -1399,12 +1412,27 @@ function updateFlares(dt){
   }
   if(flareObjs.length) flareObjs=flareObjs.filter(f=>!f.dead);
 }
+/* Flare é jogada de tempo: quando falta 1,5 s para um míssil chegar, toca o alarme e o HUD pede FLARE. Solto com o míssil a até 2 s,
+   despista em 85% das vezes; solto antes, só em 20% (o míssil tem tempo de reencontrar o avião). */
+const FL_WARN=1.5, FL_WIN=2;
+let flareTTI=Infinity, flareBeepT=0;                                   // segundos até o míssil mais próximo chegar
+function missileTTI(m){                                                 // tempo até o impacto: distância ÷ velocidade de aproximação
+  const d=_v.copy(P.pos).sub(m.pos).length(); if(d<1) return 0;
+  const sp=m.spd!==undefined?m.spd:m.cfg.speed, close=(m.dir.x*sp-P.vel.x)*_v.x/d+(m.dir.y*sp-P.vel.y)*_v.y/d+(m.dir.z*sp-P.vel.z)*_v.z/d;
+  return close>30?d/close:Infinity;
+}
+function flareAlarm(dt){
+  flareTTI=Infinity; if(P.alive) for(const m of missiles) if(m.alive&&m.target===P&&!(m.drop>0)) flareTTI=Math.min(flareTTI,missileTTI(m));
+  if(flareTTI<FL_WARN){ flareBeepT-=dt; if(flareBeepT<=0){ flareBeepT=.13; beep(2100,.06,.1); } } else flareBeepT=0;
+}
 function dropFlares(){
   if(flares<=0){ say('SEM FLARES',true); return; }
   flares--; flareQ=4; flareQT=0;
-  let fooled=0;
-  for(const m of missiles) if(m.target===P&&m.pos.distanceTo(P.pos)<4500&&grnd()<.7){ m.target=null; fooled++; }
-  say(fooled?'FLARES · míssil despistado':'FLARES');
+  let fooled=0, early=0;
+  for(const m of missiles) if(m.alive&&m.target===P&&m.pos.distanceTo(P.pos)<4500){
+    const inWin=missileTTI(m)<=FL_WIN;
+    if(grnd()<(inWin?.85:.2)){ m.target=null; fooled++; } else if(!inWin) early++; }
+  say(fooled?'FLARES · míssil despistado':early?'FLARES · cedo demais':'FLARES');
   noise(.25,3000,.12);
 }
 function nextTarget(){
@@ -1526,7 +1554,7 @@ function startMission(i,rep){
   initAudio(); clearWorld();
   if(rep){ seed=REC.seed; gseed=REC.g; }                                   // replay: mesmas sementes da partida gravada
   else{ REP.on=false; repUI(false); gseed=1+Math.floor(Math.random()*2e9); REC={mi:i,seed,g:gseed,load:getLoad(i),dt:[],k:[],sx:[],sy:[],thr:[],t:[],chk:[],act:[]}; }
-  gunCd=0; baySide=1; bayAlt=1; P.vel.set(0,0,0); P.vy0=0;
+  gunCd=0; baySide=1; bayAlt=1; P.vel.set(0,0,0); P.vy0=0; flareTTI=Infinity; flareBeepT=0;
   mIndex=i; M={}; mTime=0; endRes=null; endT=0; msgs=[]; stats={shots:0,kills:0};
   P.q.set(0,0,0,1); P.speed=260; P.thr=.7; P.hp=100; P.fuel=FUEL_MAX; P.alive=true; P.mesh.visible=true; P.brk=0; brakeLock=false; bayReset();
   prevF.set(0,0,-1); P.rotW=0; P.g=1; P.nz=1; P.wr=0; P.wy=0; P.eng=0; P.hum=0; P.vap=0; P.sup=false; for(const t of trails) t.pts.length=0;
@@ -1783,6 +1811,7 @@ function updatePlayer(dt){
     _v.copy(tgt.pos).sub(P.pos); const d=_v.length();
     ok=d<w.range&&_v.normalize().angleTo(fwd)<0.42;
   }
+  else if(tgt&&w.id==='bomb'&&!tgt.air&&tgt.team===1) ok=bombReach(tgt);   // GBU-32: trava quando a bomba, solta agora, alcança o alvo de solo selecionado
   const was=lockT>1; lockT=ok?lockT+dt:0; if(!was&&lockT>1) beep(1320,.18,.05);
 }
 function updateEnts(dt){
@@ -1818,6 +1847,7 @@ function updateEnts(dt){
   }
 }
 function updateProjectiles(dt){
+  flareAlarm(dt);
   for(const m of missiles){
     if(!m.alive) continue;
     m.life-=dt;
@@ -2069,6 +2099,8 @@ function hudPiloto(cx,cy,nav){
   hx.globalAlpha=1;
   if(M.oob) txt('VOLTE PARA A ÁREA DE MISSÃO',cx,cy-mn*.33,14,C_WARN,'center');
   if(missiles.some(m=>m.alive&&m.target===P)&&Math.floor(mTime*5)%2===0) txt('▲ MÍSSIL ▲',cx,cy+mn*.27,16,C_WARN,'center');
+  if(flareTTI<FL_WARN&&Math.floor(mTime*10)%2===0) txt(isTouch?'FLARE!':'FLARE!  [V]',cx,cy+mn*.27+24*U,20,C_GND,'center');
+  if(WEAP[wIdx].id==='bomb'&&tgt&&tgt.alive&&!tgt.air&&tgt.team===1&&P.alive) txt(lockT>1?'GBU-32 · TRAVADO · SOLTAR':lockT>0?'GBU-32 · TRAVANDO…':'GBU-32 · fora da zona de lançamento',cx,cy+mn*.2,12,lockT>1?C_WARN:C_GND,'center');
 }
 function drawHUD(mode){
   hx.setTransform(DPR,0,0,DPR,0,0); hx.clearRect(0,0,Wd,Ht);
@@ -2136,6 +2168,8 @@ function drawHUD(mode){
   hx.globalAlpha=1;
   if(M.oob) txt('VOLTE PARA A ÁREA DE MISSÃO',cx,cy-60*U,14,C_WARN,'center');
   if(missiles.some(m=>m.alive&&m.target===P)&&Math.floor(mTime*5)%2===0) txt('▲ MÍSSIL ▲',cx,cy+95*U,16,C_WARN,'center');
+  if(flareTTI<FL_WARN&&Math.floor(mTime*10)%2===0) txt(isTouch?'FLARE!':'FLARE!  [V]',cx,cy+119*U,20,C_GND,'center');
+  if(WEAP[wIdx].id==='bomb'&&tgt&&tgt.alive&&!tgt.air&&tgt.team===1&&P.alive) txt(lockT>1?'GBU-32 · TRAVADO · SOLTAR':lockT>0?'GBU-32 · TRAVANDO…':'GBU-32 · fora da zona de lançamento',cx,cy-66*U,12,lockT>1?C_WARN:C_GND,'center');
   // radar (canto superior esquerdo)
   const rr=Math.min(Wd,Ht)*.115+18*U, rx=rr+12*U, ry=rr+12*U, RNG=14000;
   hx.fillStyle='rgba(6,18,14,.55)'; hx.beginPath(); hx.arc(rx,ry,rr,0,7); hx.fill(); hx.stroke();
@@ -2337,6 +2371,7 @@ function simFrame(dt){   // um quadro da simulação (ao vivo ou refeito pelo re
 }
 function step(dt){
   if(REP.on) repStep(dt); else if(state==='play'&&!paused){ recFrame(dt); simFrame(dt); }
+  { const w=state==='play'&&flareTTI<FL_WARN&&Math.floor(mTime*10)%2===0, b=$('flareBtn'); if(b.classList.contains('warn')!==w) b.classList.toggle('warn',w); }   // botão FLARE pisca durante o alarme
   const mode=updateCamera(state==='play'&&paused&&!REP.on?0:dt);
   updateAudio(dt,mode===7?0:mode); musicTick(dt);
   trailsDraw(); if(isTouch&&state==='play'){ syncThrottle(); $('gearBtn').classList.toggle('on',P.gearT<1); }
