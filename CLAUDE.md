@@ -17,7 +17,7 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 - Terreno: `Hraw()` (mapa de cânion), `H()`, `ground()`, `slopeAt()`, `forestAt()`, `buildWorld()` (malha, shader de rocha, mar, nuvens), `TREES`.
 - Avião: `raptorModel()` (reserva), `loadJetModel()` (glTF, trem de pouso, superfícies de comando), `moveSurfaces()`, `flameUpd()`.
 - Voo: `updatePlayer(dt)` — corrida no chão, decolagem, comando por carga G, estol, ar rarefeito, motor, pouso.
-- Câmeras: `CAMS`, `camSafe()`. Áudio: WebAudio sintetizado. HUD: funções `txt`, unidades em `setUnits`.
+- Câmeras: `CAMS`, `camSafe()`. Áudio: WebAudio sintetizado. Trilha sonora: `musicTick()`, `muStep()` (notas em `MU_CH` e `MU_LEAD`), volume em `MUSV`. HUD: funções `txt`, unidades em `setUnits`.
 - Missões: `MISSIONS` (0 = voo livre). Vitória exige pousar e parar na base.
 
 ## Testes

@@ -843,7 +843,7 @@ function setUnits(imp){ IMP=!!imp; try{ localStorage.setItem('ceudeaco_unid',IMP
 const uSpd=ms=>Math.round(ms*(IMP?1.94384:3.6)), uSpdL=()=>IMP?'kt':'km/h', spdTxt=ms=>uSpd(ms)+' '+uSpdL();
 const uAlt=m=>Math.round(m*(IMP?3.28084:1)), uAltL=()=>IMP?'ft':'m', altTxt=m=>uAlt(m).toLocaleString('pt-BR')+' '+uAltL();
 const distTxt=m=>IMP?(m/1852).toFixed(1)+' nm':(m/1000).toFixed(1)+' km';
-const unitsHTML=()=>'<p style="margin:10px 0 4px"><b style="color:var(--hud)">Unidades</b></p><button class="go '+(IMP?'ghost':'')+'" data-unit="met" style="margin-top:0">MÉTRICO · km/h, m, km</button><button class="go '+(IMP?'':'ghost')+'" data-unit="imp" style="margin-top:0">IMPERIAL · nós, pés, nm</button><p style="margin:10px 0 4px"><b style="color:var(--hud)">Voo</b></p><button class="go '+(ARC?'ghost':'')+'" data-voo="real" style="margin-top:0">REALISTA · curva custa velocidade, estol</button><button class="go '+(ARC?'':'ghost')+'" data-voo="arc" style="margin-top:0">ARCADE · resposta rápida, sem punição</button><p style="margin:10px 0 4px"><b style="color:var(--hud)">Desenvolvimento</b></p><button class="go '+(DEV?'':'ghost')+'" data-dev="1" style="margin-top:0">TELEMETRIA NO HUD · '+(DEV?'LIGADA':'DESLIGADA')+'</button>';
+const unitsHTML=()=>'<p style="margin:10px 0 4px"><b style="color:var(--hud)">Música</b> · <span id="musV">'+Math.round(MUSV*100)+'%</span></p><input type="range" id="musR" min="0" max="100" step="5" value="'+Math.round(MUSV*100)+'" style="width:100%;accent-color:#8dffc0;touch-action:none"><p style="margin:10px 0 4px"><b style="color:var(--hud)">Unidades</b></p><button class="go '+(IMP?'ghost':'')+'" data-unit="met" style="margin-top:0">MÉTRICO · km/h, m, km</button><button class="go '+(IMP?'':'ghost')+'" data-unit="imp" style="margin-top:0">IMPERIAL · nós, pés, nm</button><p style="margin:10px 0 4px"><b style="color:var(--hud)">Voo</b></p><button class="go '+(ARC?'ghost':'')+'" data-voo="real" style="margin-top:0">REALISTA · curva custa velocidade, estol</button><button class="go '+(ARC?'':'ghost')+'" data-voo="arc" style="margin-top:0">ARCADE · resposta rápida, sem punição</button><p style="margin:10px 0 4px"><b style="color:var(--hud)">Desenvolvimento</b></p><button class="go '+(DEV?'':'ghost')+'" data-dev="1" style="margin-top:0">TELEMETRIA NO HUD · '+(DEV?'LIGADA':'DESLIGADA')+'</button>';
 // modo desenvolvimento: mostra a telemetria do modelo de voo no HUD (umidade, motor, carga, trem, posição, FPS)
 let DEV=false, devFps=60, devLast=0, devV=0, devT=0, devAcc=0; try{ DEV=localStorage.getItem('ceudeaco_dev')==='1'; }catch(e){}
 // MODO DE VOO: REALISTA (padrão) ou ARCADE. No arcade os comandos e o motor respondem bem mais rápido, a curva forte quase não custa velocidade e o estol é brando.
@@ -962,6 +962,60 @@ function updateAudio(dt,mode){
   set(A.gHiss.gain,r*.07*(.5+.5*aft));
   set(A.gAb.gain,ab?1.1*(.5+.6*aft):0,ab?.05:.25);
 }
+
+/* ---------- trilha sonora (composição própria, sintetizada) ----------
+   Oito compassos em ré menor que se repetem: acordes sustentados, arpejo, baixo pulsante, bateria e um tema por cima.
+   No menu toca só a parte calma (acordes e arpejo, mais devagar); em voo entram baixo, bateria e tema; com míssil inimigo no ar o tema e a bateria sobem.
+   As notas são agendadas um pouco à frente do relógio do áudio, para o ritmo não depender da taxa de quadros. Volume em Configurações (0 = desligada). */
+let MUSV=.5, MU=null; try{ const v=localStorage.getItem('ceudeaco_mus'); if(v!==null&&!isNaN(+v)) MUSV=clamp(+v,0,1); }catch(e){}
+function setMusic(v){ MUSV=clamp(v,0,1); try{ localStorage.setItem('ceudeaco_mus',MUSV); }catch(e){} }
+const MU_CH=[[38,3],[38,3],[34,4],[36,4],[38,3],[41,4],[43,3],[33,4]];   // por compasso: nota fundamental (MIDI) e terça (3 = menor, 4 = maior): Rém Rém Sib Dó Rém Fá Solm Lá
+const MU_LEAD=[[0,74,6],[6,77,2],[8,81,8],[16,79,4],[20,77,4],[24,76,4],[28,74,4],[32,77,6],[38,79,2],[40,82,8],[48,81,4],[52,79,4],[56,76,8],
+  [64,74,6],[70,77,2],[72,81,6],[78,86,2],[80,84,6],[86,81,2],[88,77,8],[96,82,4],[100,81,4],[104,79,4],[108,82,4],[112,81,8],[120,85,4],[124,88,4]];   // tema: [passo, nota, duração em passos]
+const mtof=m=>440*Math.pow(2,(m-69)/12);
+function musicInit(){
+  const out=AC.createGain(); out.gain.value=0; const cp=AC.createDynamicsCompressor(); out.connect(cp); cp.connect(AC.destination);   // canal separado do motor e das armas
+  const layer=cut=>{ const f=AC.createBiquadFilter(); f.type='lowpass'; f.frequency.value=cut; const g=AC.createGain(); g.gain.value=0; f.connect(g); g.connect(out); return {in:f,g}; };
+  MU={out,pad:layer(1100),arp:layer(3200),bass:layer(480),lead:layer(2600),drum:layer(16000),next:AC.currentTime+.1,step:0,thr:0,fly:false,s16:.14,leadAt:{}};
+  for(const n of MU_LEAD) MU.leadAt[n[0]]=n;
+}
+function muV(L,type,f,t,dur,vol,atk,rel,det){   // uma nota: oscilador com ataque e soltura suaves
+  const o=AC.createOscillator(), g=AC.createGain(), e=t+Math.max(atk,dur); o.type=type; o.frequency.value=f; if(det) o.detune.value=det;
+  g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(vol,t+atk); g.gain.setTargetAtTime(0,e,rel);
+  o.connect(g); g.connect(L.in); o.start(t); o.stop(e+rel*7);
+}
+function muN(t,dur,vol,type,freq){   // ruído filtrado: caixa e chimbal
+  const q=AC.createBufferSource(), f=AC.createBiquadFilter(), g=AC.createGain(); q.buffer=A.white; f.type=type; f.frequency.value=freq;
+  g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.001,t+dur); q.connect(f); f.connect(g); g.connect(MU.drum.in); q.start(t,Math.random()*2,dur+.02);
+}
+function muKick(t,vol){
+  const o=AC.createOscillator(), g=AC.createGain(); o.frequency.setValueAtTime(130,t); o.frequency.exponentialRampToValueAtTime(42,t+.14);
+  g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.001,t+.22); o.connect(g); g.connect(MU.drum.in); o.start(t); o.stop(t+.24);
+}
+function muStep(i,t){   // agenda tudo o que começa no passo i (semicolcheia), no instante t
+  const s=MU.s16, st=i&15, ch=MU_CH[(i>>4)&7], root=ch[0], tones=[0,ch[1],7], fly=MU.fly, hot=MU.thr>.5;
+  if(st===0) for(const k of tones) for(const d of [-7,7]) muV(MU.pad,'sawtooth',mtof(root+12+k),t,s*15,.05,.35,.25,d);
+  if(fly||st%2===0){ const a=fly?st:st>>1; muV(MU.arp,'triangle',mtof(root+24+tones[[0,1,2,1][a&3]]+(a&4?12:0)),t,s*.7,.07,.005,.05); }
+  if(!fly) return;
+  if(st%2===0) muV(MU.bass,'sawtooth',mtof(root+(st===6||st===14?12:0)),t,s*1.5,.3,.008,.04);
+  if(st%4===0) muKick(t,.6);
+  if(st===4||st===12) muN(t,.16,.45,'bandpass',1700);
+  if(st%4===2) muN(t,.04,.16,'highpass',7000); else if(hot&&st%2===1) muN(t,.03,.09,'highpass',7000);
+  const n=MU.leadAt[i&127]; if(n) for(const d of [-6,6]) muV(MU.lead,'sawtooth',mtof(n[1]),t,s*n[2]*.92,.09,.02,.08,d);
+}
+function musicTick(dt){
+  if(!AC||!A||AC.state!=='running') return;
+  if(!MU) musicInit();
+  const t=AC.currentTime, fly=state==='play', threat=fly&&P.alive&&missiles.some(m=>m.alive&&m.target===P);
+  MU.thr+=((threat?1:0)-MU.thr)*Math.min(1,dt*1.5); MU.fly=fly; MU.s16=60/(fly?132:104)/4;
+  const set=(L,v)=>L.g.gain.setTargetAtTime(v,t,.4);
+  set(MU.pad,fly?.8:1); set(MU.arp,fly?.7:.6); set(MU.bass,fly?1:0); set(MU.drum,fly?.75+.25*MU.thr:0); set(MU.lead,fly?.4+.6*MU.thr:0);
+  MU.out.gain.setTargetAtTime(MUSV*MUSV*1.5*(fly&&paused?.4:1),t,.15);
+  if(MU.next<t) MU.next=t+.05;                                   // a aba ficou em segundo plano: retoma daqui, sem despejar notas atrasadas
+  while(MU.next<t+.2){ if(MUSV>0) muStep(MU.step,MU.next); MU.step++; MU.next+=MU.s16; }
+}
+// o navegador só libera som depois de um clique, toque ou tecla: o primeiro deles liga o áudio (e a música do menu)
+addEventListener('pointerdown',initAudio,true); addEventListener('keydown',initAudio,true);
 
 /* ---------- utilidades ---------- */
 const _m=new THREE.Matrix4(), _v=new V3(), _v2=new V3();
@@ -1284,10 +1338,12 @@ const bulG=new THREE.BoxGeometry(.4,.4,16), bulM=new THREE.MeshBasicMaterial({co
 function fireGun(dt){
   gunCd-=dt; if(gunCd>0||ammo[0]<=0) return;
   gunCd=.055; ammo[0]--; stats.shots++;
-  const mesh=new THREE.Mesh(bulG,bulM); mesh.position.copy(P.pos).addScaledVector(fwd,14).addScaledVector(up,-1);
+  // boca do canhão: raiz da asa direita, como no F-22. O traçante (16 m) nasce com a cauda no cano e só começa a andar no quadro seguinte.
+  const muz=_v.copy(P.pos).addScaledVector(right,1.5).addScaledVector(up,.85).addScaledVector(fwd,2);
+  const mesh=new THREE.Mesh(bulG,bulM); mesh.position.copy(muz).addScaledVector(fwd,8);
   mesh.quaternion.copy(P.q); scene.add(mesh);
-  bullets.push({mesh,pos:mesh.position,vel:fwd.clone().multiplyScalar(1100+P.speed),life:1.3});
-  emit('flash',mesh.position,P.vel,4.5,.05,0,0);
+  bullets.push({mesh,pos:mesh.position,vel:fwd.clone().multiplyScalar(1100+P.speed),life:1.3,born:true});
+  emit('flash',muz,P.vel,camMode===0||camMode===7?.9:2.2,.05,0,0);   // clarão no cano; menor nas câmeras de cabine, onde ele fica a poucos metros dos olhos
   noise(.07,2600,.09);
 }
 // Flares: saem em pares (um para cada lado), quatro pares em meio segundo. Cada um é um ponto muito brilhante que tremula,
@@ -1728,7 +1784,7 @@ function updateProjectiles(dt){
   }
   missiles=missiles.filter(m=>m.alive||m===lastWeapon);
   for(const b of bullets){
-    b.life-=dt; b.pos.addScaledVector(b.vel,dt);
+    b.life-=dt; if(b.born) b.born=false; else b.pos.addScaledVector(b.vel,dt);
     let dead=b.life<=0;
     if(!dead&&b.pos.y<ground(b.pos.x,b.pos.z)){ dead=true; gunHit(b); }
     if(!dead) for(const e of ents){
@@ -2072,6 +2128,7 @@ card.addEventListener('click',e=>{
   else if(b.dataset.resume) setPause(false);
   else if(b.dataset.menu) menu();
 });
+card.addEventListener('input',e=>{ if(e.target.id==='musR'){ setMusic(e.target.value/100); const v=$('musV'); if(v) v.textContent=e.target.value+'%'; } });
 
 /* ---------- laço principal ---------- */
 function step(dt){
@@ -2088,7 +2145,7 @@ function step(dt){
     else { endT-=dt; if(endT<=0) debrief(); }
   }
   const mode=updateCamera(state==='play'&&paused?0:dt);
-  updateAudio(dt,mode===7?0:mode);
+  updateAudio(dt,mode===7?0:mode); musicTick(dt);
   trailsDraw(); if(isTouch&&state==='play'){ syncThrottle(); $('gearBtn').classList.toggle('on',P.gearT<1); }
   TREES();
   skyDome.position.copy(camera.position);
