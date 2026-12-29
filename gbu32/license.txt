@@ -1,0 +1,11 @@
+Model Information:
+* title:	US Navy GBU-32 JDAM guided bomb (War Thunder)
+* source:	https://sketchfab.com/3d-models/us-navy-gbu-32-jdam-guided-bomb-war-thunder-e5647bec47a449a1ac44fb6735968978
+* author:	KojfDiscord (https://sketchfab.com/KojfDiscord)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "US Navy GBU-32 JDAM guided bomb (War Thunder)" (https://sketchfab.com/3d-models/us-navy-gbu-32-jdam-guided-bomb-war-thunder-e5647bec47a449a1ac44fb6735968978) by KojfDiscord (https://sketchfab.com/KojfDiscord) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

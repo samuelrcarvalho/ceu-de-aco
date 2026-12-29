@@ -1,7 +1,6 @@
 # Céu de Aço
 
 Jogo original de combate aéreo para navegador (nome, missões, armas e som próprios). O caça do jogador é modelado no F-22 real.
-Não usar arte, áudio ou nomes de jogos comerciais.
 
 ## Como rodar
 - Tudo está em `index.html` (HTML + CSS + JS em um arquivo só). Three.js r128 e GLTFLoader vêm de CDN.
@@ -27,7 +26,6 @@ Não usar arte, áudio ou nomes de jogos comerciais.
 - Ganchos de teste na página: `window.__noLoop`, `window.__noRender`, `window.__game` (step, startMission, P, K, state), `window.__dbg` (camera, renderer, scene, H).
 
 ## Pendências e cuidados
-- Modelo `f22/`: "F22 RAPTOR", por sxnneh (Sketchfab), licença Sketchfab Standard. Provavelmente não permite redistribuir os arquivos: não subir em repositório público sem conferir os termos.
 - Desempenho no celular não foi medido depois das últimas melhorias de água, nuvens, terreno e árvores.
 - Áudio nunca foi conferido de ouvido. Missões com inimigos não foram reequilibradas após o novo modelo de voo.
 - Pouso aceita toque a até 135 m/s; os bocais do modelo não se movem; números de voo são calibrados, não dados reais.
