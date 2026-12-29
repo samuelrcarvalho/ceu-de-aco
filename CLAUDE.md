@@ -19,12 +19,14 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 - Voo: `updatePlayer(dt)` — corrida no chão, decolagem, comando por carga G, estol, ar rarefeito, motor, pouso.
 - Câmeras: `CAMS`, `camSafe()`. Áudio: WebAudio sintetizado. Trilha sonora: `musicTick()`, `muStep()` (notas em `MU_CH` e `MU_LEAD`), volume em `MUSV`. HUD: funções `txt`, unidades em `setUnits`.
 - Missões: `MISSIONS` (0 = voo livre). Vitória exige pousar e parar na base.
+- Replay: grava comandos e duração de cada quadro (`REC`, `recFrame()`) e refaz a simulação (`REP`, `repFrame()`, `simFrame()`). Qualquer sorteio que mude o jogo tem de usar `grnd()` (com semente), não `Math.random()`, e todo estado da simulação tem de ser zerado em `startMission()`, senão o replay diverge.
 - Armamento: escolhido no briefing (`armory()`), limitado pelos compartimentos (`LD_MAIN`, `LD_SIDE`, `LD_COST`, cargas prontas em `LD_PRE`); `getLoad(i)` devolve a carga salva da missão.
 
 ## Testes
 - `tests/*.py` usam Playwright + Chrome sem tela. Eles geram `test.html` trocando as URLs de CDN por `tests/vendor/`.
 - Os caminhos dentro dos scripts (`/home/claude/game`, `/home/claude/test`) são do ambiente antigo: ajustar antes de rodar.
-- Ganchos de teste na página: `window.__noLoop`, `window.__noRender`, `window.__game` (step, startMission, P, K, state), `window.__dbg` (camera, renderer, scene, H).
+- Sem Playwright, dá para testar com o Chrome instalado: abrir sem tela com `--remote-debugging-port` e comandar pelo protocolo DevTools usando o `WebSocket` do Node (sem dependências).
+- Ganchos de teste na página: `window.__noLoop`, `window.__noRender`, `window.__game` (step, startMission, P, K, state, rep), `window.__dbg` (camera, renderer, scene, H).
 
 ## Pendências e cuidados
 - Desempenho no celular não foi medido depois das últimas melhorias de água, nuvens, terreno e árvores.
