@@ -57,8 +57,6 @@ button{font:inherit;color:inherit;cursor:pointer}
 .mbtn[disabled]{opacity:.4;cursor:default}
 .go{margin:10px 8px 0 0;padding:11px 18px;border-radius:9px;border:1px solid var(--hud);background:rgba(141,255,192,.16);color:var(--hud);font-weight:700;letter-spacing:.06em}
 .ghost{border-color:var(--line);background:none;color:#cfe}
-.keys{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:12px;margin-top:6px;opacity:.9}
-.keys b{color:var(--hud);font-weight:600}
 details{margin-top:12px;font-size:13px} summary{cursor:pointer;color:var(--hud)}
 .stat{display:grid;grid-template-columns:1fr auto;gap:4px 14px;font-size:13.5px;margin:10px 0}
 .arm{display:grid;grid-template-columns:1fr 40px 30px 40px;align-items:center;gap:6px;margin:7px 0;font-size:13.5px}
@@ -69,10 +67,27 @@ details{margin-top:12px;font-size:13px} summary{cursor:pointer;color:var(--hud)}
 </style>
 <div id="panel"><div id="card"></div></div>
 <style>
-#help{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:14px;box-sizing:border-box;background:rgba(5,12,20,.6);z-index:5}
-#help>div{width:min(520px,100%);max-height:100%;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-sizing:border-box}
-#help h2{margin:0 0 8px;font-size:17px;color:var(--hud);letter-spacing:.06em}
-#help p{margin:10px 0 0;font-size:12px;opacity:.75}
+#help{position:fixed;inset:0;display:none;overflow:auto;padding:26px clamp(16px,7vw,110px) 0;box-sizing:border-box;background:rgba(6,14,23,.97);z-index:5;touch-action:pan-y}
+#helpIn{max-width:1180px;margin:0 auto}
+#help h2{margin:0 0 14px;font-size:clamp(30px,5vw,46px);font-weight:500;color:#e6f2ee;letter-spacing:.04em}
+#helpKeys{columns:2;column-gap:56px}
+.hg{break-inside:avoid;margin:0 0 16px}
+.hg h3{margin:0 0 2px;font-size:11px;font-weight:600;letter-spacing:.14em;color:var(--hud);opacity:.75}
+.hr{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:6px 0;border-bottom:1px solid rgba(141,255,192,.14);font-size:13px}
+.hr>span:first-child{flex:none;display:flex;align-items:center;gap:5px;white-space:nowrap}
+.hr>span:last-child{text-align:right;opacity:.9;line-height:1.35}
+.hr kbd{display:inline-block;min-width:15px;padding:4px 7px;border:1.5px solid rgba(230,242,238,.55);border-radius:6px;background:rgba(230,242,238,.07);font:600 12px ui-monospace,Menlo,Consolas,monospace;color:#e6f2ee;text-align:center}
+.hr i{font-style:normal;opacity:.5;font-size:11px}
+#helpB{position:sticky;bottom:0;background:#07101a;border-top:1px solid var(--line);padding:8px 0 16px;margin-top:8px}
+#helpVol{max-width:620px}
+.hv{display:flex;align-items:center;gap:16px;padding:7px 0;font-size:13px}
+.hv>span:first-child{flex:none;width:120px;opacity:.8}
+.hv input{flex:1;min-width:0;accent-color:#8dffc0;touch-action:none}
+.hv>span:last-child{flex:none;width:86px;text-align:right}
+#helpF{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;margin-top:8px;font-size:12px}
+#helpF .go{margin:0}
+#helpF span{opacity:.65}
+@media(max-width:820px){#helpKeys{columns:1}}
 </style>
 <style>
 #rep{position:fixed;left:0;right:0;bottom:0;display:none;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;box-sizing:border-box;background:rgba(5,12,20,.74);border-top:1px solid var(--line);z-index:4;touch-action:none}
@@ -80,7 +95,7 @@ details{margin-top:12px;font-size:13px} summary{cursor:pointer;color:var(--hud)}
 #repT{flex:1;min-width:50px;accent-color:#8dffc0} #repL{font-size:12px;color:var(--hud);white-space:nowrap}
 </style>
 <div id="rep"><button data-r="back">−10s</button><button data-r="play" id="repP">❚❚</button><button data-r="fwd">+10s</button><input type="range" id="repT" min="0" max="1" value="0" aria-label="Ponto do replay"><span id="repL">0:00 / 0:00</span><button data-r="spd" id="repS">1×</button><button data-r="cam">CÂM</button><button data-r="free">LIVRE</button><button data-r="jet">AVIÃO</button><button data-r="exit">SAIR</button></div>
-<div id="help"><div><h2>TECLAS</h2><div id="helpKeys"></div><p>H ou Esc para fechar. O jogo fica em pausa enquanto esta lista está aberta.</p></div></div>
+<div id="help"><div id="helpIn"><h2 id="helpT">AJUDA</h2><div id="helpKeys"></div><div id="helpB"><div id="helpVol"><div class="hv"><span>Música</span><input type="range" id="hMus" min="0" max="100" step="5"><span id="hMusV"></span></div><div class="hv"><span>Sons do jogo</span><input type="range" id="hSfx" min="0" max="100" step="5"><span id="hSfxV"></span></div></div><div id="helpF"><button class="go" id="helpX">FECHAR</button><span id="helpN"></span></div></div></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
@@ -870,7 +885,7 @@ function setUnits(imp){ IMP=!!imp; try{ localStorage.setItem('ceudeaco_unid',IMP
 const uSpd=ms=>Math.round(ms*(IMP?1.94384:3.6)), uSpdL=()=>IMP?'kt':'km/h', spdTxt=ms=>uSpd(ms)+' '+uSpdL();
 const uAlt=m=>Math.round(m*(IMP?3.28084:1)), uAltL=()=>IMP?'ft':'m', altTxt=m=>uAlt(m).toLocaleString('pt-BR')+' '+uAltL();
 const distTxt=m=>IMP?(m/1852).toFixed(1)+' nm':(m/1000).toFixed(1)+' km';
-const unitsHTML=()=>'<p style="margin:10px 0 4px"><b style="color:var(--hud)">Música</b> · <span id="musV">'+Math.round(MUSV*100)+'%</span></p><input type="range" id="musR" min="0" max="100" step="5" value="'+Math.round(MUSV*100)+'" style="width:100%;accent-color:#8dffc0;touch-action:none"><p style="margin:10px 0 4px"><b style="color:var(--hud)">Unidades</b></p><button class="go '+(IMP?'ghost':'')+'" data-unit="met" style="margin-top:0">MÉTRICO · km/h, m, km</button><button class="go '+(IMP?'':'ghost')+'" data-unit="imp" style="margin-top:0">IMPERIAL · nós, pés, nm</button><p style="margin:10px 0 4px"><b style="color:var(--hud)">Voo</b></p><button class="go '+(ARC?'ghost':'')+'" data-voo="real" style="margin-top:0">REALISTA · curva custa velocidade, estol</button><button class="go '+(ARC?'':'ghost')+'" data-voo="arc" style="margin-top:0">ARCADE · resposta rápida, sem punição</button><p style="margin:10px 0 4px"><b style="color:var(--hud)">Desenvolvimento</b></p><button class="go '+(DEV?'':'ghost')+'" data-dev="1" style="margin-top:0">TELEMETRIA NO HUD · '+(DEV?'LIGADA':'DESLIGADA')+'</button>';
+const unitsHTML=()=>'<p style="margin:10px 0 4px"><b style="color:var(--hud)">Música</b> · <span id="musV">'+volTxt(MUSV)+'</span></p><input type="range" id="musR" min="0" max="100" step="5" value="'+Math.round(MUSV*100)+'" style="width:100%;accent-color:#8dffc0;touch-action:none"><p style="margin:10px 0 4px"><b style="color:var(--hud)">Sons do jogo</b> · <span id="sfxV">'+volTxt(SFXV)+'</span></p><input type="range" id="sfxR" min="0" max="100" step="5" value="'+Math.round(SFXV*100)+'" style="width:100%;accent-color:#8dffc0;touch-action:none"><p style="margin:10px 0 4px"><b style="color:var(--hud)">Unidades</b></p><button class="go '+(IMP?'ghost':'')+'" data-unit="met" style="margin-top:0">MÉTRICO · km/h, m, km</button><button class="go '+(IMP?'':'ghost')+'" data-unit="imp" style="margin-top:0">IMPERIAL · nós, pés, nm</button><p style="margin:10px 0 4px"><b style="color:var(--hud)">Voo</b></p><button class="go '+(ARC?'ghost':'')+'" data-voo="real" style="margin-top:0">REALISTA · curva custa velocidade, estol</button><button class="go '+(ARC?'':'ghost')+'" data-voo="arc" style="margin-top:0">ARCADE · resposta rápida, sem punição</button><p style="margin:10px 0 4px"><b style="color:var(--hud)">Desenvolvimento</b></p><button class="go '+(DEV?'':'ghost')+'" data-dev="1" style="margin-top:0">TELEMETRIA NO HUD · '+(DEV?'LIGADA':'DESLIGADA')+'</button>';
 // modo desenvolvimento: mostra a telemetria do modelo de voo no HUD (umidade, motor, carga, trem, posição, FPS)
 let DEV=false, devFps=60, devLast=0, devV=0, devT=0, devAcc=0; try{ DEV=localStorage.getItem('ceudeaco_dev')==='1'; }catch(e){}
 // MODO DE VOO: REALISTA (padrão) ou ARCADE. No arcade os comandos e o motor respondem bem mais rápido, a curva forte quase não custa velocidade e o estol é brando.
@@ -893,7 +908,7 @@ function initAudio(){
   if(AC){ if(AC.state==='suspended') AC.resume(); return; }
   try{
     AC=new (window.AudioContext||window.webkitAudioContext)();
-    const master=AC.createGain(); master.gain.value=.9;
+    const master=AC.createGain(); master.gain.value=.9*SFXV*SFXV;
     const comp=AC.createDynamicsCompressor(); master.connect(comp); comp.connect(AC.destination);
     const mk=(sec,brown)=>{ const n=(AC.sampleRate*sec)|0,b=AC.createBuffer(1,n,AC.sampleRate),d=b.getChannelData(0); let last=0;
       for(let i=0;i<n;i++){ const w=Math.random()*2-1; if(brown){ last=(last+.02*w)/1.02; d[i]=last*3.5; } else d[i]=w; } return b; };
@@ -995,6 +1010,10 @@ function updateAudio(dt,mode){
    No menu toca só a parte calma (acordes e arpejo, mais devagar); em voo entram baixo, bateria e tema; com míssil inimigo no ar o tema e a bateria sobem.
    As notas são agendadas um pouco à frente do relógio do áudio, para o ritmo não depender da taxa de quadros. Volume em Configurações (0 = desligada). */
 let MUSV=.5, MU=null; try{ const v=localStorage.getItem('ceudeaco_mus'); if(v!==null&&!isNaN(+v)) MUSV=clamp(+v,0,1); }catch(e){}
+// volume dos sons do jogo (motor, vento, armas, alarmes): ganho geral do canal que não é a música
+let SFXV=1; try{ const v=localStorage.getItem('ceudeaco_sfx'); if(v!==null&&!isNaN(+v)) SFXV=clamp(+v,0,1); }catch(e){}
+function setSfx(v){ SFXV=clamp(v,0,1); try{ localStorage.setItem('ceudeaco_sfx',SFXV); }catch(e){} if(A&&AC) A.master.gain.setTargetAtTime(.9*SFXV*SFXV,AC.currentTime,.05); }
+const volTxt=v=>v>0?Math.round(v*100)+'%':'Desligado';
 function setMusic(v){ MUSV=clamp(v,0,1); try{ localStorage.setItem('ceudeaco_mus',MUSV); }catch(e){} }
 const MU_CH=[[38,3],[38,3],[34,4],[36,4],[38,3],[41,4],[43,3],[33,4]];   // por compasso: nota fundamental (MIDI) e terça (3 = menor, 4 = maior): Rém Rém Sib Dó Rém Fá Solm Lá
 const MU_LEAD=[[0,74,6],[6,77,2],[8,81,8],[16,79,4],[20,77,4],[24,76,4],[28,74,4],[32,77,6],[38,79,2],[40,82,8],[48,81,4],[52,79,4],[56,76,8],
@@ -1448,7 +1467,8 @@ function toggleGear(){
 }
 function nextWeapon(){ do{ wIdx=(wIdx+1)%WEAP.length; }while(wIdx&&!loadNow[WEAP[wIdx].id]); lockT=0; beep(660,.05,.04); }   // pula as armas que não foram carregadas
 // ALVO só existe com alvo selecionado e ARMA só com míssil ou bomba em voo: sem isso, o C (avança) e o X (volta) pulam essas câmeras; quando acabam, volta para a câmera anterior (camPrev)
-const camOk=m=>m===3?!!(tgt&&tgt.alive):m===4?!!(lastWeapon&&lastWeapon.alive):m>=8?REP.on:true;   // as câmeras LIVRE e ROTA só existem no replay
+let camTg=null, camTgT=0;   // câmera ALVO: alvo mostrado e tempo que ela ainda fica nele depois de destruído (só imagem, não entra na simulação)
+const camOk=m=>m===3?(camMode===3?!!camTg:!!(tgt&&tgt.alive)):m===4?!!(lastWeapon&&lastWeapon.alive):m>=8?REP.on:true;   // as câmeras LIVRE e ROTA só existem no replay
 let camPrev=1;
 const FK={}, freeP=new THREE.Vector3(); let freeYaw=0, freePitch=0;   // câmera livre: teclas seguradas, posição e direção
 // Passeio pelo cenário na câmera livre: o passo de cada gesto cresce com a altura sobre o chão e com a distância até o avião (rente ao solo ou colado no caça anda metros; lá de cima, quilômetros)
@@ -1558,7 +1578,7 @@ function startMission(i,rep){
   mIndex=i; M={}; mTime=0; endRes=null; endT=0; msgs=[]; stats={shots:0,kills:0};
   P.q.set(0,0,0,1); P.speed=260; P.thr=.7; P.hp=100; P.fuel=FUEL_MAX; P.alive=true; P.mesh.visible=true; P.brk=0; brakeLock=false; bayReset();
   prevF.set(0,0,-1); P.rotW=0; P.g=1; P.nz=1; P.wr=0; P.wy=0; P.eng=0; P.hum=0; P.vap=0; P.sup=false; for(const t of trails) t.pts.length=0;
-  loadNow=rep?REC.load:getLoad(i); ammo=WEAP.map(w=>w.id==='gun'?w.max:loadNow[w.id]||0); flares=20; wIdx=0; for(let k=1;k<WEAP.length;k++) if(ammo[k]>0){ wIdx=k; break; } tgt=null; lockT=0; lastWeapon=null; flyPos=null; hitFlash=0;
+  loadNow=rep?REC.load:getLoad(i); ammo=WEAP.map(w=>w.id==='gun'?w.max:loadNow[w.id]||0); flares=20; wIdx=0; for(let k=1;k<WEAP.length;k++) if(ammo[k]>0){ wIdx=k; break; } tgt=null; camTg=null; camTgT=0; lockT=0; lastWeapon=null; flyPos=null; hitFlash=0;
   MISSIONS[i].setup();
   if(!M.base) M.base=addGround('base',0,12500,{team:0,hp:9999,name:'Porto Âmbar'});
   // decolagem: avião parado na cabeceira sul da pista, apontado para o norte
@@ -1588,11 +1608,15 @@ let helpOpen=false, helpPaused=false;
 function toggleHelp(show){
   // H mostra a lista de teclas em qualquer tela; durante o voo, pausa enquanto estiver aberta
   helpOpen=show===undefined?!helpOpen:show;
-  $('helpKeys').innerHTML=KEYS; $('help').style.display=helpOpen?'flex':'none';
+  const fly=state==='play'&&!REP.on;
+  if(helpOpen){ $('helpKeys').innerHTML=KEYS; $('helpT').textContent=fly?'PAUSADO':'AJUDA'; $('helpN').textContent='H ou Esc fecha'+(fly?' · o jogo fica em pausa enquanto a ajuda está aberta':'');
+    $('hMus').value=Math.round(MUSV*100); $('hMusV').textContent=volTxt(MUSV); $('hSfx').value=Math.round(SFXV*100); $('hSfxV').textContent=volTxt(SFXV); $('help').scrollTop=0; }
+  $('help').style.display=helpOpen?'block':'none';
   if(state==='play'){ if(helpOpen){ helpPaused=!paused; paused=true; } else if(helpPaused){ paused=false; helpPaused=false; } }
   for(const k in K) K[k]=false;
 }
-$('help').addEventListener('click',()=>toggleHelp(false));
+$('helpX').addEventListener('click',()=>toggleHelp(false));
+$('help').addEventListener('input',e=>{ const m=e.target.id==='hMus'; (m?setMusic:setSfx)(e.target.value/100); $(m?'hMusV':'hSfxV').textContent=volTxt(e.target.value/100); });
 addEventListener('keydown',e=>{
   if(e.code==='KeyH'&&!e.repeat){ toggleHelp(); e.preventDefault(); return; }
   if(helpOpen){ if(e.code==='Escape') toggleHelp(false); e.preventDefault(); return; }
@@ -1963,6 +1987,9 @@ function routeCam(dt){
   camera.position.copy(P.pos).add(off); camSafe(P.pos); camera.lookAt(P.pos);
 }
 function updateCamera(dt){
+  if(camMode===3){                                                          // alvo destruído: a câmera fica 2 s na explosão e volta para a câmera anterior
+    if(camTg&&!camTg.alive){ camTgT-=dt; if(camTgT<=0) camTg=null; } else if(tgt&&tgt.alive){ camTg=tgt; camTgT=2; } else camTg=null;
+  } else camTg=null;
   if(!camOk(camMode)) nextCam(camPrev);
   let mode=camMode, fov=65;
   if((state!=='play'||!P.alive)&&mode!==8) mode=5;
@@ -1993,11 +2020,12 @@ function updateCamera(dt){
     }
     camera.position.copy(flyPos); camSafe(P.pos); camera.lookAt(P.pos); fov=clamp(24*lookZ,5,70);
   }else if(mode===3){
-    _v.copy(tgt.pos).sub(P.pos).normalize();
-    if(lookA) _v.applyAxisAngle(AY,lookA);
-    camera.position.copy(P.pos).addScaledVector(_v,-48*lookZ); camera.position.y+=(13+lookP*45)*lookZ;
-    camSafe(P.pos);
-    camera.lookAt(Math.abs(lookA)>.5?P.pos:tgt.pos); fov=50;
+    // câmera do alvo: fica perto do alvo selecionado, do lado oposto ao do jogador, para o avião aparecer chegando ao fundo; arrastar gira em volta, roda aproxima e afasta
+    const t=camTg, r=Math.max(t.r||20,20), dist=clamp(r*4.5,90,520)*lookZ;
+    _v.copy(t.pos).sub(P.pos); _v.y=0; if(_v.lengthSq()<1) _v.set(0,0,-1); _v.normalize().applyAxisAngle(AY,lookA+.35);
+    _v2.copy(t.pos); if(!t.air) _v2.y+=r*.3;
+    camera.position.copy(_v2).addScaledVector(_v,dist); camera.position.y+=dist*clamp(.28+lookP*.8,-.4,1.3);
+    camSafe(_v2); camera.lookAt(_v2); fov=34;
   }else if(mode===4){
     const w=lastWeapon; camera.position.copy(w.pos).addScaledVector(_v2.copy(w.dir).applyAxisAngle(AY,lookA),-28*lookZ); camera.position.y+=(7+lookP*25)*lookZ; camSafe(null);
     camera.lookAt(_v.copy(w.pos).addScaledVector(w.dir,60));
@@ -2196,6 +2224,7 @@ function drawHUD(mode){
     txt((on?'▶ ':'')+WEAP[i].name+'  '+ammo[i],ex,ey,on?11:9.5,ammo[i]?C_HUD:C_WARN,'right'); ey+=14*U; }
   hx.globalAlpha=1; txt('FLARES '+flares,ex,ey+2*U,9.5,C_HUD,'right'); ey+=18*U;
   txt('CAM '+CAMS[mode],ex,ey,9.5,'#e6f2ee','right');
+  if(mode===3&&camTg) txt(camTg.alive?'ALVO · '+camTg.name+' · '+distTxt(camTg.pos.distanceTo(P.pos))+' · integridade '+Math.max(0,Math.round(camTg.hp/camTg.maxhp*100))+'%'+(isTouch?'':'  ·  T troca de alvo · arrastar gira · roda = zoom'):'ALVO DESTRUÍDO · '+camTg.name,cx,Ht-14*U,10,camTg.alive?'#e6f2ee':C_WARN,'center');
   if(mode===5&&camMode===5) txt(isTouch?'direita: arraste para girar, pinça = zoom · esquerda: manche':'arraste para girar · roda do mouse ou , e . para zoom',cx,isTouch?cy+128*U:Ht-14*U,10,'#e6f2ee','center');
   if(!isTouch&&!paused&&mTime<14) txt('H = lista de teclas · arraste o mouse para girar a câmera, roda = zoom',cx,Ht-30*U,10,'#e6f2ee','center');
   pausa();
@@ -2204,8 +2233,15 @@ function drawHUD(mode){
 /* ---------- telas ---------- */
 const card=$('card');
 function show(html){ card.innerHTML=html; $('panel').style.display='flex'; $('touch').style.display='none'; card.scrollTop=0; }
-const KEYS='<div class="keys"><b>W S / ↑ ↓</b><span>arfagem (S ou ↓ puxa o nariz)</span><b>A D / ← →</b><span>rolagem</span><b>Q E</b><span>leme</span><b>R F / + −</b><span>potência + / − (acima de 90% liga o pós-combustor)</span><b>B</b><span>freio aerodinâmico e de roda enquanto segurar · Ctrl+B trava e destrava</span><b>6 7 8 9 / 0</b><span>potência direto em 60, 70, 80, 90% / 0%</span>'+
- '<b>Espaço</b><span>disparar</span><b>Tab</b><span>trocar arma</span><b>T</b><span>próximo alvo</span><b>C / X</b><span>próxima câmera / câmera anterior</span><b>1–5</b><span>câmera direta (na Órbita: arrastar gira; roda, vírgula ou ponto dá zoom)</span><b>U</b><span>mostrar ou esconder o HUD</span><b>V</b><span>flares</span><b>G</b><span>trem de pouso (recolher e baixar)</span><b>P</b><span>pausa</span><b>H</b><span>mostrar ou fechar esta lista de teclas</span><b>Mouse</b><span>arrastar gira a câmera em volta do avião, roda dá zoom, duplo clique centraliza</span><b>Replay</b><span>Espaço pausa · ← → voltam e avançam 10 s · ↑ ↓ velocidade · C X 1–5 câmeras · 6 câmera de rota (de trás e de longe, roda muda a distância) · L câmera livre (roda aproxima e afasta, arrastar gira, botão direito ou Shift+arrastar desloca, duplo clique no terreno leva a câmera para lá olhando o avião, W A S D andam, R F sobem e descem) · Esc sai</span></div>';
+/* Ajuda (tecla H): grupos de teclas. Em cada linha, as teclas separadas por espaço viram tampas de tecla; "|" vira "ou"; "Mouse" fica como texto. */
+const HELP=[
+ ['VOO',[['W S | ↑ ↓','arfagem: S ou ↓ puxa o nariz'],['A D | ← →','rolagem'],['Q E','leme'],['G','trem de pouso: recolher e baixar']]],
+ ['MOTOR E FREIO',[['R F | + −','mais e menos potência; acima de 90% liga o pós-combustor'],['6 7 8 9','potência direto em 60, 70, 80 e 90%'],['0','motor em 0%'],['B','freio aerodinâmico e de roda enquanto segurar'],['Ctrl B','trava e destrava o freio']]],
+ ['ARMAS',[['Espaço','disparar'],['Tab','trocar de arma'],['T','próximo alvo'],['V','flares: soltar quando o alarme tocar']]],
+ ['CÂMERA E HUD',[['C X','próxima câmera e câmera anterior'],['1 2 3 4 5','câmera direta'],[', .','zoom na câmera Órbita'],['U','mostrar ou esconder o HUD'],['Mouse','arrastar gira a câmera em volta do avião, roda dá zoom, duplo clique centraliza']]],
+ ['GERAL',[['P','pausa'],['H','abrir e fechar esta ajuda'],['Esc','fechar a ajuda']]],
+ ['REPLAY',[['Espaço','pausar e continuar'],['← →','voltar e avançar 10 s'],['↑ ↓','velocidade'],['C X','trocar de câmera'],['1 2 3 4 5','câmera direta'],['6','câmera de rota, de trás e de longe; a roda muda a distância'],['L','câmera livre'],['W A S D','andar com a câmera livre'],['R F','subir e descer a câmera livre'],['Mouse','na câmera livre: roda aproxima e afasta, arrastar gira, botão direito ou Shift+arrastar desloca, duplo clique no terreno leva a câmera para lá, olhando o avião'],['Esc','sair do replay']]]];
+const KEYS=HELP.map(g=>'<div class="hg"><h3>'+g[0]+'</h3>'+g[1].map(r=>'<div class="hr"><span>'+r[0].split(' ').map(k=>k==='|'?'<i>ou</i>':k==='Mouse'?'Mouse':'<kbd>'+k+'</kbd>').join('')+'</span><span>'+r[1]+'</span></div>').join('')+'</div>').join('');
 function setPause(v){
   paused=v;
   if(v){ card.innerHTML='<h2>PAUSA</h2><p>'+MISSIONS[mIndex].name+'</p><button class="go" data-resume="1">CONTINUAR</button><button class="go ghost" data-go="'+mIndex+'">REINICIAR</button>'+(REC&&REC.dt.length?'<button class="go ghost" data-rep="1">REPLAY</button>':'')+'<button class="go ghost" data-menu="1">SAIR PARA O MENU</button>'+unitsHTML();
@@ -2264,7 +2300,7 @@ card.addEventListener('click',e=>{
   else if(b.dataset.rep) repStart();
   else if(b.dataset.menu) menu();
 });
-card.addEventListener('input',e=>{ if(e.target.id==='musR'){ setMusic(e.target.value/100); const v=$('musV'); if(v) v.textContent=e.target.value+'%'; } });
+card.addEventListener('input',e=>{ const id=e.target.id; if(id==='musR'||id==='sfxR'){ const m=id==='musR'; (m?setMusic:setSfx)(e.target.value/100); const v=$(m?'musV':'sfxV'); if(v) v.textContent=volTxt(e.target.value/100); } });
 
 /* ---------- replay ----------
    Gravação: a cada quadro da partida, a duração do quadro, as teclas de voo, o manche, a manete e o modo de voo; e, à parte, as ações
