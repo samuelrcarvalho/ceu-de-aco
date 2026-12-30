@@ -6,7 +6,8 @@ const pos='__game.P.pos.toArray()', riv='__duel.D.rival.pos.toArray()', dist=(a,
 test('segue o adversário',async()=>{ const j=await voando(); await j.a.ev('__game.K.upk=__game.K.left=true'); const tr=[]; let pior=0;
   for(let i=0;i<300;i++){ await j.passo(1/30); tr.push(await j.a.ev(pos)); if(i>30){ const r=await j.b.ev(riv); pior=Math.max(pior,dist(r,tr[i-3])); } }
   assert.ok(pior<15,'erro '+pior); assert.ok(dist(tr[0],tr[299])>500);
-  const ang=await j.a.ev('__game.P.q.toArray()').then(q=>j.b.ev('__duel.D.rival.mesh.quaternion.angleTo(__duel.D.rival.mesh.quaternion.clone().fromArray('+JSON.stringify(q)+'))')); assert.ok(ang<.35,'giro '+ang);
+  const ang=await j.a.ev('__game.P.q.toArray()').then(q=>j.b.ev('__duel.D.rival.mesh.quaternion.angleTo(__duel.D.rival.mesh.quaternion.clone().fromArray('+JSON.stringify(q)+'))')); assert.ok(ang<.52,'giro '+ang);   // no arcade o avião rola a 3,8 rad/s e o rival é mostrado 3 a 4 quadros atrás
+ 
   for(const p of [j.a,j.b]) assert.deepEqual(p.erros,[]); await j.fim(); });
 test('atraso, perda e troca de ordem não fazem saltar',async()=>{ const j=await voando();
   await j.a.ev('(()=>{let s=7;const r=()=>(s=s*16807%2147483647)/2147483647,N=__duel.NET,f=N.rapido.bind(N),g=__game.step;window.__f=[];N.rapido=m=>{if(r()>.1)__f.push([__t+.04+r()*.08,JSON.parse(JSON.stringify(m))]);};__game.step=d=>{g(d);__f=__f.filter(x=>x[0]>__t||(f(x[1]),false));};})()');

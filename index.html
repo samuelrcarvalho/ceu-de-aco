@@ -31,6 +31,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 #knob{position:absolute;left:41px;top:41px;width:50px;height:50px;border-radius:50%;background:rgba(141,255,192,.4)}
 #btns{position:absolute;right:12px;bottom:14px;display:grid;grid-template-columns:repeat(3,62px);gap:8px}
 #btns button{height:50px;border-radius:10px;border:1.5px solid var(--line);background:rgba(9,20,30,.55);color:var(--hud);font-size:11px;font-weight:700;letter-spacing:.04em}
+#micBtn{display:none}
 #btns button.on{background:rgba(141,255,192,.3)}
 #btns .fire{grid-column:span 2;border-color:var(--warn);color:#ffb0a8}
 </style>
@@ -40,7 +41,7 @@ button{font:inherit;color:inherit;cursor:pointer}
   <div id="btns">
     <button data-a="cam">CAM</button><button data-a="hud">HUD</button><button data-a="target">ALVO</button><button data-a="weapon">ARMA</button>
     <button data-a="flare" id="flareBtn">FLARE</button><button data-a="gear" id="gearBtn">TREM</button><button data-a="pause">PAUSA</button>
-    <button data-k="brake">FREIO</button><button class="fire" data-k="fire">FOGO</button>
+    <button data-k="brake">FREIO</button><button data-a="mic" id="micBtn">MIC</button><button class="fire" data-k="fire">FOGO</button>
   </div>
 </div>
 
@@ -97,7 +98,7 @@ details{margin-top:12px;font-size:13px} summary{cursor:pointer;color:var(--hud)}
 #repT{flex:1;min-width:50px;accent-color:#8dffc0} #repL{font-size:12px;color:var(--hud);white-space:nowrap}
 </style>
 <div id="rep"><button data-r="back">−10s</button><button data-r="play" id="repP">❚❚</button><button data-r="fwd">+10s</button><input type="range" id="repT" min="0" max="1" value="0" aria-label="Ponto do replay"><span id="repL">0:00 / 0:00</span><button data-r="spd" id="repS">1×</button><button data-r="cam">CÂM</button><button data-r="free">LIVRE</button><button data-r="jet">AVIÃO</button><button data-r="exit">SAIR</button></div>
-<div id="help"><div id="helpIn"><h2 id="helpT">AJUDA</h2><div id="helpKeys"></div><div id="helpB"><div id="helpVol"><div class="hv"><span>Música</span><input type="range" id="hMus" min="0" max="100" step="5"><span id="hMusV"></span></div><div class="hv"><span>Sons do jogo</span><input type="range" id="hSfx" min="0" max="100" step="5"><span id="hSfxV"></span></div></div><div id="helpF"><button class="go" id="helpX">FECHAR</button><span id="helpN"></span></div></div></div></div>
+<div id="help"><div id="helpIn"><h2 id="helpT">AJUDA</h2><div id="helpKeys"></div><div id="helpB"><div id="helpVol"><div class="hv"><span>Música</span><input type="range" id="hMus" min="0" max="100" step="5"><span id="hMusV"></span></div><div class="hv"><span>Sons do jogo</span><input type="range" id="hSfx" min="0" max="100" step="5"><span id="hSfxV"></span></div><div class="hv" id="hVozL" style="display:none"><span>Voz do adversário</span><input type="range" id="hVoz" min="0" max="100" step="5"><span id="hVozV"></span></div></div><div id="helpF"><button class="go" id="helpX">FECHAR</button><span id="helpN"></span></div></div></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
@@ -1014,9 +1015,9 @@ function updateAudio(dt,mode){
 let MUSV=.5, MU=null; try{ const v=localStorage.getItem('ceudeaco_mus'); if(v!==null&&!isNaN(+v)) MUSV=clamp(+v,0,1); }catch(e){}
 // volume dos sons do jogo (motor, vento, armas, alarmes): ganho geral do canal que não é a música
 let SFXV=1; try{ const v=localStorage.getItem('ceudeaco_sfx'); if(v!==null&&!isNaN(+v)) SFXV=clamp(+v,0,1); }catch(e){}
-function setSfx(v){ SFXV=clamp(v,0,1); try{ localStorage.setItem('ceudeaco_sfx',SFXV); }catch(e){} if(A&&AC) A.master.gain.setTargetAtTime(.9*SFXV*SFXV,AC.currentTime,.05); }
+function setSfx(v){ SFXV=clamp(v,0,1); if(!D.som) try{ localStorage.setItem('ceudeaco_sfx',SFXV); }catch(e){} if(A&&AC) A.master.gain.setTargetAtTime(.9*SFXV*SFXV,AC.currentTime,.05); }
 const volTxt=v=>v>0?Math.round(v*100)+'%':'Desligado';
-function setMusic(v){ MUSV=clamp(v,0,1); try{ localStorage.setItem('ceudeaco_mus',MUSV); }catch(e){} }
+function setMusic(v){ MUSV=clamp(v,0,1); if(!D.som) try{ localStorage.setItem('ceudeaco_mus',MUSV); }catch(e){} }
 const MU_CH=[[38,3],[38,3],[34,4],[36,4],[38,3],[41,4],[43,3],[33,4]];   // por compasso: nota fundamental (MIDI) e terça (3 = menor, 4 = maior): Rém Rém Sib Dó Rém Fá Solm Lá
 const MU_LEAD=[[0,74,6],[6,77,2],[8,81,8],[16,79,4],[20,77,4],[24,76,4],[28,74,4],[32,77,6],[38,79,2],[40,82,8],[48,81,4],[52,79,4],[56,76,8],
   [64,74,6],[70,77,2],[72,81,6],[78,86,2],[80,84,6],[86,81,2],[88,77,8],[96,82,4],[100,81,4],[104,79,4],[108,82,4],[112,81,8],[120,85,4],[124,88,4]];   // tema: [passo, nota, duração em passos]
@@ -1609,6 +1610,7 @@ const KEYMAP={ArrowUp:'down',KeyW:'down',ArrowDown:'upk',KeyS:'upk',ArrowLeft:'l
   KeyQ:'yawL',KeyE:'yawR',KeyR:'thrUp',Equal:'thrUp',NumpadAdd:'thrUp',KeyF:'thrDown',Minus:'thrDown',NumpadSubtract:'thrDown',Space:'fire',Comma:'zin',Period:'zout',KeyB:'brake'};
 const ACTMAP={Tab:'weapon',KeyG:'gear',KeyT:'target',KeyC:'cam',KeyX:'camB',KeyU:'hud',KeyV:'flare',KeyP:'pause',Escape:'pause'};
 function action(a){
+  if(a==='mic'){ if(D.som) VOZ.tecla(); return; }
   if(state!=='play') return;
   if(REP.on&&!REP.app){ if(a==='cam') nextCam(); else if(a==='camB') nextCam(undefined,-1); else if(a==='hud') setHud(!HUDON); else if(a==='pause') repToggle(); return; }   // no replay, os comandos do jogador só mexem na câmera
   if(a==='pause'){ setPause(!paused); return; }
@@ -1623,16 +1625,17 @@ function toggleHelp(show){
   helpOpen=show===undefined?!helpOpen:show;
   const fly=state==='play'&&!REP.on&&!D.on;               // o duelo não para enquanto a ajuda está aberta
   if(helpOpen){ $('helpKeys').innerHTML=KEYS; $('helpT').textContent=fly?'PAUSADO':'AJUDA'; $('helpN').textContent='H ou Esc fecha'+(fly?' · o jogo fica em pausa enquanto a ajuda está aberta':'');
-    $('hMus').value=Math.round(MUSV*100); $('hMusV').textContent=volTxt(MUSV); $('hSfx').value=Math.round(SFXV*100); $('hSfxV').textContent=volTxt(SFXV); $('help').scrollTop=0; }
+    $('hMus').value=Math.round(MUSV*100); $('hMusV').textContent=volTxt(MUSV); $('hSfx').value=Math.round(SFXV*100); $('hSfxV').textContent=volTxt(SFXV); $('hVozL').style.display=D.som?'flex':'none'; $('hVoz').value=Math.round(VOZ.vol*100); $('hVozV').textContent=volTxt(VOZ.vol); $('help').scrollTop=0; }
   $('help').style.display=helpOpen?'block':'none';
   if(state==='play'&&!D.on){ if(helpOpen){ helpPaused=!paused; paused=true; } else if(helpPaused){ paused=false; helpPaused=false; } }
   for(const k in K) K[k]=false;
 }
 $('helpX').addEventListener('click',()=>toggleHelp(false));
-$('help').addEventListener('input',e=>{ const m=e.target.id==='hMus'; (m?setMusic:setSfx)(e.target.value/100); $(m?'hMusV':'hSfxV').textContent=volTxt(e.target.value/100); });
+$('help').addEventListener('input',e=>{ if(e.target.id==='hVoz'){ VOZ.volume(e.target.value/100); $('hVozV').textContent=volTxt(VOZ.vol); return; } const m=e.target.id==='hMus'; (m?setMusic:setSfx)(e.target.value/100); $(m?'hMusV':'hSfxV').textContent=volTxt(e.target.value/100); });
 addEventListener('keydown',e=>{
   if(e.target.id==='duCod') return;                       // digitando o código da sala
   if(e.code==='KeyH'&&!e.repeat){ toggleHelp(); e.preventDefault(); return; }
+  if(e.code==='KeyM'&&D.som){ if(!e.repeat) VOZ.tecla(); e.preventDefault(); return; }
   if(helpOpen){ if(e.code==='Escape') toggleHelp(false); e.preventDefault(); return; }
   if(REP.on){ repKey(e); return; }
   if(state!=='play') return;
@@ -2232,7 +2235,7 @@ function drawHUD(mode){
   // combustível
   { const iy=ry+rr+22*U, iw=rr*2, fk=clamp(P.fuel/FUEL_MAX,0,1), fc=fk<.1?C_WARN:fk<.25?'#ffb347':C_HUD;
     hx.strokeRect(rx-rr,iy,iw,8*U); hx.fillStyle=fc; hx.fillRect(rx-rr,iy,iw*fk,8*U);
-    txt('COMB '+Math.round(P.fuel).toLocaleString('pt-BR')+' kg',rx-rr,iy+21*U,9,fc); }
+    txt('COMB '+Math.round(P.fuel).toLocaleString('pt-BR')+' kg',rx-rr,iy+21*U,9,fc); D.hx=rx-rr; D.hy=iy+36*U; }
   // alvo e armas (canto superior direito)
   const ex=Wd-12*U; let ey=22*U;
   if(tgt&&tgt.alive){ const d=tgt.pos.distanceTo(P.pos);
@@ -2257,6 +2260,7 @@ const HELP=[
  ['VOO',[['W S | ↑ ↓','arfagem: S ou ↓ puxa o nariz'],['A D | ← →','rolagem'],['Q E','leme'],['G','trem de pouso: recolher e baixar']]],
  ['MOTOR E FREIO',[['R F | + −','mais e menos potência; acima de 90% liga o pós-combustor'],['6 7 8 9','potência direto em 60, 70, 80 e 90%'],['0','motor em 0%'],['B','freio aerodinâmico e de roda enquanto segurar'],['Ctrl B','trava e destrava o freio']]],
  ['ARMAS',[['Espaço','disparar'],['Tab','trocar de arma'],['T','próximo alvo'],['V','flares: soltar quando o alarme tocar']]],
+ ['MULTIPLAYER',[['M','ativar a voz; depois, silenciar e reativar o microfone']]],
  ['CÂMERA E HUD',[['C X','próxima câmera e câmera anterior'],['1 2 3 4 5','câmera direta'],[', .','zoom na câmera Órbita'],['U','mostrar ou esconder o HUD'],['Mouse','arrastar gira a câmera em volta do avião, roda dá zoom, duplo clique centraliza']]],
  ['GERAL',[['P','pausa; no duelo abre o menu, mas o jogo continua'],['H','abrir e fechar esta ajuda'],['Esc','fechar a ajuda']]],
  ['REPLAY',[['Espaço','pausar e continuar'],['← →','voltar e avançar 10 s'],['↑ ↓','velocidade'],['C X','trocar de câmera'],['1 2 3 4 5','câmera direta'],['6','câmera de rota, de trás e de longe; a roda muda a distância'],['L','câmera livre'],['W A S D','andar com a câmera livre'],['R F','subir e descer a câmera livre'],['Mouse','na câmera livre: roda aproxima e afasta, arrastar gira, botão direito ou Shift+arrastar desloca, duplo clique no terreno leva a câmera para lá, olhando o avião'],['Esc','sair do replay']]]];
@@ -2419,27 +2423,59 @@ $('repT').addEventListener('input',e=>repSeek(+e.target.value)); $('repT').addEv
    que sofre; quem criou a sala (anfitrião) conta os pontos. Tudo que chega passa por valida() antes de ser usado. */
 const DCOD=/^[A-HJ-NP-Z2-9]{6}$/;
 let agora=()=>performance.now()/1000;
-const D={on:false,fase:'fora',papel:null,vida:0,placar:{anfitriao:0,convidado:0},rival:null,arcSalvo:null,rtt:0,rvida:0,nTx:0,nRx:0,desvio:Infinity,envT:0,ultimo:0,buf:[],menu:false,t:0,tiroTx:0,tiroRx:0,balaT:0,flQ:0,flT:0,vencedor:null,why:'',quero:false,quer:false,foi:false};   // fases: fora, conectando, contagem, voo, caido, fim
+const D={on:false,fase:'fora',papel:null,vida:0,placar:{anfitriao:0,convidado:0},rival:null,arcSalvo:null,rtt:0,rvida:0,nTx:0,nRx:0,desvio:Infinity,envT:0,ultimo:0,buf:[],menu:false,t:0,tiroTx:0,tiroRx:0,balaT:0,flQ:0,flT:0,vencedor:null,why:'',quero:false,quer:false,foi:false,som:null,hx:0,hy:0};   // fases: fora, conectando, contagem, voo, caido, fim
 const dNum=(v,l)=>typeof v==='number'&&isFinite(v)&&Math.abs(v)<=l, dVet=(a,n,l)=>Array.isArray(a)&&a.length===n&&a.every(v=>dNum(v,l)), dInt=v=>Number.isInteger(v)&&v>=0&&v<1e9;
 const dUni=a=>dVet(a,a&&a.length,1.01)&&Math.abs(Math.hypot(...a)-1)<.01, dQ=a=>dVet(a,4,1.01)&&dUni(a), dLado=v=>v==='anfitriao'||v==='convidado';
 const DMSG={
-  ola:m=>dInt(m.v)&&typeof m.arc==='boolean', inicio:m=>typeof m.arc==='boolean', ping:m=>dNum(m.n,1e12), pong:m=>dNum(m.n,1e12), tchau:()=>true
+  ola:m=>dInt(m.v), inicio:()=>true, ping:m=>dNum(m.n,1e12), pong:m=>dNum(m.n,1e12), tchau:()=>true
 };
 DMSG.e=m=>dInt(m.n)&&dInt(m.vida)&&dNum(m.tm,1e9)&&dVet(m.p,3,60000)&&dQ(m.q)&&dVet(m.v,3,3000)&&dNum(m.eng,1.01)&&dNum(m.gt,1.01)&&dNum(m.hp,1000)&&(m.f===0||m.f===1);
 Object.assign(DMSG,{ pronto:m=>typeof m.v==='boolean', queda:m=>dInt(m.vida), volta:m=>dInt(m.vida)&&dVet(m.p,3,60000)&&dQ(m.q), ausente:()=>true, revanche:()=>true,
   placar:m=>dInt(m.anfitriao)&&dInt(m.convidado)&&(m.fim===null||dLado(m.fim)), bala:m=>dInt(m.vida), flare:()=>true, missil:m=>dInt(m.id)&&(m.r==='acerto'||m.r==='despiste'),
   tiro:m=>dInt(m.id)&&dInt(m.vida)&&(m.w==='ir'||m.w==='rd')&&dVet(m.p,3,60000)&&dVet(m.d,3,1.01)&&dUni(m.d)&&dVet(m.v,3,3000)&&dNum(m.spd,3000)&&dNum(m.drop,1)&&typeof m.trava==='boolean' });
 const valida=m=>!!m&&typeof m==='object'&&Object.prototype.hasOwnProperty.call(DMSG,m.t)&&!!DMSG[m.t](m);
-const NET={versao:1,limite:20000,ws:null,pc:null,rap:null,cer:null,id:0,rel:0,png:0,ligado:false,
+// VOZ: um canal de áudio na mesma conexão do duelo. O canal nasce sempre, vazio; o microfone só é pedido quando a pessoa manda
+// e entra nele sem negociar de novo. Tudo é desligado em duelLimpa(). st: off, pede, on, mudo, negado.
+const VOZ={st:'off',mic:null,envio:null,recebe:null,au:null,vol:1,vez:0,ate:0,
+  async liga(){
+    if(this.mic||this.st==='pede') return; const vez=++this.vez; this.muda('pede'); let s;
+    try{ s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}}); }
+    catch(e){ if(vez===this.vez){ this.muda('negado'); if(state==='play') say('Microfone bloqueado: libere nas permissões do navegador',true); } return; }
+    if(vez!==this.vez){ s.getTracks().forEach(t=>t.stop()); return; }                   // saiu da sala enquanto o navegador perguntava
+    this.mic=s.getAudioTracks()[0]; this.mic.onended=()=>{ if(vez===this.vez) this.para(); }; this.muda('on'); this.prende();   // onended: microfone desconectado
+  },
+  tecla(){ if(!this.mic){ this.liga(); return; } this.mic.enabled=!this.mic.enabled; this.muda(this.mic.enabled?'on':'mudo'); },
+  prende(){ if(this.envio) this.envio.replaceTrack(this.mic).catch(e=>console.warn('voz',e)); },
+  canal(tr){ tr.direction='sendrecv'; this.envio=tr.sender; if(this.mic) this.prende(); },
+  chega(e){ const a=this.au=new Audio(); this.recebe=e.receiver; a.autoplay=true; a.volume=this.vol; a.srcObject=new MediaStream([e.track]); this.toca(); },
+  toca(){ if(this.au&&this.au.paused) this.au.play().catch(()=>{}); },                    // se o navegador barrar, tenta de novo no próximo toque ou tecla
+  volume(v){ this.vol=clamp(v,0,1); if(this.au) this.au.volume=this.vol; try{ localStorage.setItem('ceudeaco_voz',this.vol); }catch(e){} },
+  falando(){ const f=this.recebe&&this.recebe.getSynchronizationSources&&this.recebe.getSynchronizationSources()[0], t=performance.now(); if(f&&f.audioLevel>.015&&t-f.timestamp<300) this.ate=t+400; return t<this.ate; },
+  para(){ this.vez++; if(this.mic){ this.mic.onended=null; this.mic.stop(); this.mic=null; if(this.envio) this.envio.replaceTrack(null).catch(()=>{}); } this.muda('off'); },
+  fim(){ this.para(); if(this.au){ this.au.pause(); this.au.srcObject=null; } this.au=this.envio=this.recebe=null; this.ate=0; },
+  texto(){ return {off:'ATIVAR VOZ',pede:'PERMITA O MICROFONE',on:'VOZ LIGADA · SILENCIAR',mudo:'VOZ MUDA · REATIVAR',negado:'MICROFONE BLOQUEADO'}[this.st]; },
+  muda(st){ this.st=st; const b=card.querySelector('[data-duel=voz]'); if(b) b.textContent=this.texto(); $('micBtn').textContent=st==='on'?'MIC ✓':st==='mudo'?'MUDO':'MIC'; }
+};
+try{ const v=localStorage.getItem('ceudeaco_voz'); if(v!==null&&!isNaN(+v)) VOZ.vol=clamp(+v,0,1); }catch(e){}
+for(const t of ['pointerup','keydown']) addEventListener(t,()=>VOZ.toca());
+// No duelo o jogo toca baixo, para a conversa; o que se ajusta ali não é salvo, e na saída volta o volume da campanha.
+const D_SOM=.15;
+function duelSom(baixo){
+  if(baixo&&!D.som){ D.som={mus:MUSV,sfx:SFXV}; setMusic(Math.min(MUSV,D_SOM)); setSfx(Math.min(SFXV,D_SOM)); }
+  else if(!baixo&&D.som){ const v=D.som; D.som=null; setMusic(v.mus); setSfx(v.sfx); }
+  $('micBtn').style.display=baixo?'block':'none';
+}
+const NET={versao:3,limite:20000,ws:null,pc:null,rap:null,cer:null,id:0,rel:0,png:0,ligado:false,
   conectar(codigo){                                    // sem código = cria a sala
-    this.fechar(); const id=++this.id, vale=()=>this.id===id; D.fase='conectando'; D.papel=null; D.rtt=0;
+    this.fechar(); duelSom(true); const id=++this.id, vale=()=>this.id===id; D.fase='conectando'; D.papel=null; D.rtt=0;
     const falha=t=>{ if(vale()) duelErro(t); }, fora='Servidor do multiplayer fora do ar.'; let pc=null, fila=[], ordem=Promise.resolve(), ola=false; D.pronto=D.elePronto=D.chegou=false;
     let ws; try{ ws=this.ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?'+(codigo?'sala='+codigo:'criar=1')); }catch(e){ falha(fora); return; }
     const bloqueou='A rede de um dos jogadores bloqueou a conexão direta.', manda=o=>{ if(ws.readyState===1) ws.send(JSON.stringify(o)); };
     this.rel=setTimeout(()=>falha(fora),10000);
     ws.onclose=()=>{ if(vale()&&this.ws===ws&&!this.ligado) falha(pc?'O adversário saiu.':fora); };
     const ligou=()=>{ if(!vale()||this.ligado||this.rap.readyState!=='open'||this.cer.readyState!=='open') return; this.ligado=true; clearTimeout(this.rel);
-      this.certo({t:'ola',v:this.versao,arc:ARC}); this.png=setInterval(()=>this.certo({t:'ping',n:performance.now()}),1000); if(ola) oi(ola); };
+      this.certo({t:'ola',v:this.versao,arc:true});   // arc: só para a página da versão 2 aceitar a mensagem e avisar que as versões são diferentes
+      this.png=setInterval(()=>this.certo({t:'ping',n:performance.now()}),1000); if(ola) oi(ola); };
     const oi=m=>{                                      // o servidor só é dispensado depois que o outro lado também abriu os canais
       ola=m; if(!this.ligado) return; this.ws=null; ws.close();
       if(m.v!==this.versao){ falha('Versões diferentes do jogo: recarreguem a página.'); return; }
@@ -2448,13 +2484,13 @@ const NET={versao:1,limite:20000,ws:null,pc:null,rap:null,cer:null,id:0,rel:0,pn
       if(m.t==='ola'){ if(!ola) oi(m); } else if(m.t==='ping') this.certo({t:'pong',n:m.n}); else if(m.t==='pong') D.rtt=Math.max(0,performance.now()-m.n); else duelMsg(m); };
     const par=async m=>{
       D.papel=m.papel; clearTimeout(this.rel); const semRota=()=>{ manda({t:'bloqueou'}); falha(bloqueou); }; this.rel=setTimeout(semRota,this.limite);   // avisa o outro antes de fechar: sem isso ele veria "o adversário saiu"
-      pc=this.pc=new RTCPeerConnection({iceServers:m.ice});
+      pc=this.pc=new RTCPeerConnection({iceServers:m.ice,bundlePolicy:'max-bundle'}); pc.ontrack=e=>VOZ.chega(e);
       this.rap=pc.createDataChannel('rapido',{negotiated:true,id:0,ordered:false,maxRetransmits:0}); this.cer=pc.createDataChannel('certo',{negotiated:true,id:1});
       for(const c of [this.rap,this.cer]){ c.onopen=ligou; c.onmessage=chega; }
       this.cer.onclose=()=>{ if(vale()) duelCaiu(); };
       pc.onicecandidate=e=>{ if(e.candidate) manda({t:'ice',c:e.candidate.toJSON()}); };
       pc.onconnectionstatechange=()=>{ if(pc.connectionState==='failed'){ if(this.ligado) duelCaiu(); else semRota(); } };
-      if(D.papel==='anfitriao'){ await pc.setLocalDescription(await pc.createOffer()); manda({t:'oferta',sdp:pc.localDescription.sdp}); } };
+      if(D.papel==='anfitriao'){ VOZ.canal(pc.addTransceiver('audio')); await pc.setLocalDescription(await pc.createOffer()); manda({t:'oferta',sdp:pc.localDescription.sdp}); } };
     const remota=async d=>{ await pc.setRemoteDescription(d); for(const c of fila) await pc.addIceCandidate(c); fila=null; };
     const trata=async m=>{
       if(m.t==='sala'){ clearTimeout(this.rel); if(DCOD.test(m.codigo)) duelEspera(m.codigo); }
@@ -2465,7 +2501,7 @@ const NET={versao:1,limite:20000,ws:null,pc:null,rap:null,cer:null,id:0,rel:0,pn
       else if(!pc) return;
       else if(m.t==='ice'){ if(fila) fila.push(m.c); else await pc.addIceCandidate(m.c); }
       else if(m.t==='resposta') await remota({type:'answer',sdp:m.sdp});
-      else if(m.t==='oferta'){ await remota({type:'offer',sdp:m.sdp}); await pc.setLocalDescription(await pc.createAnswer()); manda({t:'resposta',sdp:pc.localDescription.sdp}); } };
+      else if(m.t==='oferta'){ await remota({type:'offer',sdp:m.sdp}); const tr=pc.getTransceivers()[0]; if(tr) VOZ.canal(tr); await pc.setLocalDescription(await pc.createAnswer()); manda({t:'resposta',sdp:pc.localDescription.sdp}); } };
     ws.onmessage=e=>{ ordem=ordem.then(()=>vale()&&trata(JSON.parse(e.data))).catch(x=>console.warn('sinalização',x)); };
   },
   envia(c,m){ if(c&&c.readyState==='open') try{ c.send(JSON.stringify(m)); }catch(e){} },
@@ -2475,19 +2511,20 @@ const NET={versao:1,limite:20000,ws:null,pc:null,rap:null,cer:null,id:0,rel:0,pn
     if(ws) ws.close(); if(pc) setTimeout(()=>pc.close(),200); }
 };
 const duelLink=c=>location.origin+location.pathname+'?sala='+c, duelBtn=(a,t,g)=>'<button class="go'+(g?' ghost':'')+'" data-duel="'+a+'">'+t+'</button>';
+const vozBtn=()=>duelBtn('voz',VOZ.texto(),true);
 function duelMenu(){ state='brief'; show('<div class="sub">MULTIPLAYER</div><h2>Duelo 1 contra 1</h2><p>Crie uma sala e mande o link para o adversário. Quem fizer 5 pontos primeiro vence: toda queda, inclusive bater no terreno, vale ponto para o outro.</p>'+
   duelBtn('criar','CRIAR SALA')+'<p style="margin:16px 0 6px">Recebeu um código?</p><input id="duCod" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Código da sala" placeholder="CÓDIGO">'+duelBtn('codigo','ENTRAR NA SALA',true)+duelBtn('sair','MENU',true)); }
-function duelEspera(c){ show('<div class="sub">MULTIPLAYER</div><h2>Aguardando adversário</h2><p>Mande este link:</p><p id="duLink">'+duelLink(c)+'</p>'+duelBtn('copiar','COPIAR LINK')+'<p>Ou o código: <b id="duCodigo">'+c+'</b></p><p style="opacity:.7">A sala expira em 10 minutos.</p>'+duelBtn('sair','CANCELAR',true)); }
-function duelConvite(c){ state='brief'; D.codigo=c; show('<div class="sub">MULTIPLAYER · SALA '+c+'</div><h2>Você foi chamado para um duelo</h2><p>Canhão, 2 VESPA, 6 LANÇA e flares. Vence quem fizer 5 pontos primeiro.</p>'+duelBtn('entrar','ENTRAR NO DUELO')+duelBtn('sair','MENU',true)); }
+function duelEspera(c){ show('<div class="sub">MULTIPLAYER</div><h2>Aguardando adversário</h2><p>Mande este link:</p><p id="duLink">'+duelLink(c)+'</p>'+duelBtn('copiar','COPIAR LINK')+'<p>Ou o código: <b id="duCodigo">'+c+'</b></p><p style="opacity:.7">Modo arcade. A sala expira em 10 minutos.</p>'+vozBtn()+duelBtn('sair','CANCELAR',true)); }
+function duelConvite(c){ state='brief'; D.codigo=c; show('<div class="sub">MULTIPLAYER · SALA '+c+'</div><h2>Você foi chamado para um duelo</h2><p>Modo arcade: canhão, 2 VESPA, 6 LANÇA e flares. Vence quem fizer 5 pontos primeiro.</p>'+duelBtn('entrar','ENTRAR NO DUELO')+vozBtn()+duelBtn('sair','MENU',true)); }
 function duelTela(titulo,texto,botoes){ state='brief'; show('<div class="sub">MULTIPLAYER</div><h2>'+titulo+'</h2><p>'+texto+'</p>'+(botoes||'')+duelBtn('sair','MENU',true)); }   // só recebe textos do próprio jogo
-function duelLimpa(){ NET.fechar(); document.title=TITULO; D.chegou=D.pronto=D.elePronto=false; if(D.on){ clearWorld(); lastWeapon=null; tgt=null; } if(D.arcSalvo!==null){ ARC=D.arcSalvo; D.arcSalvo=null; } D.on=false; D.menu=false; D.rival=null; D.vida=D.rvida=D.nTx=D.nRx=D.tiroTx=D.tiroRx=D.flQ=0; D.placar={anfitriao:0,convidado:0}; D.fase='fora'; D.papel=null; if(location.search) history.replaceState(null,'',location.pathname); }
+function duelLimpa(){ NET.fechar(); VOZ.fim(); duelSom(false); document.title=TITULO; D.chegou=D.pronto=D.elePronto=false; if(D.on){ clearWorld(); lastWeapon=null; tgt=null; } if(D.arcSalvo!==null){ ARC=D.arcSalvo; D.arcSalvo=null; } D.on=false; D.menu=false; D.rival=null; D.vida=D.rvida=D.nTx=D.nRx=D.tiroTx=D.tiroRx=D.flQ=0; D.placar={anfitriao:0,convidado:0}; D.fase='fora'; D.papel=null; if(location.search) history.replaceState(null,'',location.pathname); }
 function duelErro(texto){ duelLimpa(); duelTela('Duelo interrompido',texto,duelBtn('menu','TENTAR DE NOVO')); }
 function duelSair(){ NET.certo({t:'tchau'}); duelLimpa(); menu(); }
-function duelCaiu(){ if(D.on&&D.fase==='fim'){ D.foi=true; NET.fechar(); if(state==='end') duelFim(); return; } duelErro('O adversário saiu.'); }
+function duelCaiu(){ if(D.on&&D.fase==='fim'){ D.foi=true; NET.fechar(); VOZ.fim(); duelSom(false); if(state==='end') duelFim(); return; } duelErro('O adversário saiu.'); }
 function duelEntra(c){ initAudio(); c=String(c).trim().toUpperCase(); if(!DCOD.test(c)){ duelErro('Sala não encontrada ou expirada.'); return; }
   duelTela('Conectando…','Procurando o adversário.'); NET.conectar(c); history.replaceState(null,'',location.pathname); }
 function duelBotao(a){
-  if(a==='menu') duelMenu(); else if(a==='criar'){ initAudio(); duelTela('Criando sala…','Falando com o servidor.'); NET.conectar(null); }
+  if(a==='voz') VOZ.tecla(); else if(a==='menu') duelMenu(); else if(a==='criar'){ initAudio(); duelTela('Criando sala…','Falando com o servidor.'); NET.conectar(null); }
   else if(a==='entrar') duelEntra(D.codigo); else if(a==='codigo') duelEntra($('duCod').value); else if(a==='sair') duelSair(); else if(a==='cont') duelPausa(false);
   else if(a==='revanche'){ D.quero=true; NET.certo({t:'revanche'}); duelRevanche(); }
   else if(a==='copiar'){ const b=card.querySelector('[data-duel=copiar]'); Promise.resolve().then(()=>navigator.clipboard.writeText($('duLink').textContent)).then(()=>{ b.textContent='LINK COPIADO'; },()=>{ b.textContent='COPIE O LINK ACIMA'; }); }
@@ -2498,15 +2535,15 @@ function duelPronto(){                                  // cada um avisa sempre 
   if(!D.chegou) return; const v=document.visibilityState==='visible';
   if(v!==D.pronto){ D.pronto=v; NET.certo({t:'pronto',v}); }
   if(D.on){ if(D.fase==='fim') duelRevanche(); return; }
-  if(v) document.title=TITULO; else if(document.title===TITULO){ document.title='● Adversário chegou · '+TITULO; beep(880,.25,.08); }
-  if(!v||!D.elePronto) duelTela('Adversário conectado','A partida começa quando os dois estiverem na página do jogo.');
-  else if(D.papel==='anfitriao'){ NET.certo({t:'inicio',arc:ARC}); duelComeca(ARC); }
+  if(v) document.title=TITULO; else if(document.title===TITULO){ document.title='● Adversário chegou · '+TITULO; beep(880,.25,.08*(D.som&&SFXV>0?(D.som.sfx/SFXV)**2:1)); }
+  if(!v||!D.elePronto) duelTela('Adversário conectado','A partida começa quando os dois estiverem na página do jogo.',vozBtn());
+  else if(D.papel==='anfitriao'){ NET.certo({t:'inicio'}); duelComeca(); }
 }
 document.addEventListener('visibilitychange',duelPronto);
 addEventListener('pagehide',()=>{ if(NET.pc) duelSair(); });
 function duelMsg(m){
   if(m.t==='pronto'){ D.elePronto=m.v; duelPronto(); return; }
-  if(m.t==='inicio'){ if(D.papel==='convidado'&&(!D.on||D.fase==='fim')) duelComeca(m.arc); }
+  if(m.t==='inicio'){ if(D.papel==='convidado'&&(!D.on||D.fase==='fim')) duelComeca(); }
   else if(m.t==='tchau') duelCaiu();
   else if(!D.on) return;
   else if(m.t==='e') rivalChega(m);
@@ -2564,8 +2601,8 @@ function duelEstado(dt){                                 // 30 vezes por segundo
   D.envT+=dt; if(D.envT<1/30-.002) return; D.envT=Math.min(D.envT-1/30,1/30); const q=P.q;
   NET.rapido({t:'e',n:++D.nTx,vida:D.vida,tm:+agora().toFixed(4),p:D3(P.pos),q:[q.x,q.y,q.z,q.w].map(v=>+v.toFixed(5)),v:D3(P.vel),eng:+P.eng.toFixed(3),gt:+P.gearT.toFixed(3),hp:Math.max(0,P.hp),f:P.alive&&K.fire&&WEAP[wIdx].id==='gun'&&ammo[0]>0?1:0});
 }
-function duelComeca(arc){                               // vale para a primeira partida e para a revanche; o modo de voo é o do anfitrião, sem mexer na preferência salva
-  if(D.arcSalvo===null) D.arcSalvo=ARC; ARC=arc;
+function duelComeca(){                                  // vale para a primeira partida e para a revanche; o duelo é sempre arcade, sem mexer na preferência salva
+  if(D.arcSalvo===null) D.arcSalvo=ARC; ARC=true;
   gseed=1+Math.floor(Math.random()*2e9); D.quadro=agora(); D.avisou=false;
   D.on=true; D.fase='contagem'; D.t=D_CONTA; D.placar={anfitriao:0,convidado:0}; D.quero=D.quer=D.foi=false; D.flQ=0; D.menu=false; REC=null; REP.on=false; repUI(false); clearWorld();
   M={}; mTime=0; endRes=null; endT=0; msgs=[]; stats={shots:0,kills:0};
@@ -2616,7 +2653,7 @@ function duelQuadro(dt){
 }
 function duelPausa(v){
   D.menu=v; $('panel').style.display=v?'flex':'none'; $('touch').style.display=!v&&isTouch?'block':'none';
-  if(v) card.innerHTML='<h2>DUELO</h2><p>O jogo continua: seu avião segue voando.</p>'+duelBtn('cont','CONTINUAR')+duelBtn('sair','SAIR DO DUELO',true);
+  if(v) card.innerHTML='<h2>DUELO</h2><p>O jogo continua: seu avião segue voando.</p>'+duelBtn('cont','CONTINUAR')+vozBtn()+duelBtn('sair','SAIR DO DUELO',true);
 }
 // QUEDAS E PLACAR: cada um declara a própria queda; só o anfitrião conta, na ordem em que registra, e manda o placar pronto. Vale ponto toda queda.
 const D_META=5, D_VOLTA=5, D_AUSENTE=15, outro=q=>q==='anfitriao'?'convidado':'anfitriao';
@@ -2646,11 +2683,14 @@ function duelFim(){
   const v=D.vencedor===D.papel, eu=D.placar[D.papel], el=D.placar[outro(D.papel)];
   let h='<div class="sub">MULTIPLAYER</div><h2 style="color:'+(v?'var(--hud)':'var(--warn)')+'">'+(v?'DUELO VENCIDO':'DUELO PERDIDO')+'</h2><p style="font-size:30px;margin:6px 0">'+eu+' × '+el+'</p>'+(D.why?'<p>'+D.why+'</p>':'');
   h+=D.foi?'<p>O adversário saiu.</p>':D.quero?'<p>Aguardando o adversário aceitar a revanche…</p>':(D.quer?'<p>O adversário quer revanche.</p>':'')+duelBtn('revanche','REVANCHE');
-  state='end'; show(h+duelBtn('sair','MENU',true));
+  state='end'; show(h+(D.foi?'':vozBtn())+duelBtn('sair','MENU',true));
 }
-function duelRevanche(){ if(D.fase==='fim'&&D.quero&&D.quer&&D.pronto&&D.elePronto&&D.papel==='anfitriao'){ NET.certo({t:'inicio',arc:ARC}); duelComeca(ARC); } else if(state==='end') duelFim(); }
+function duelRevanche(){ if(D.fase==='fim'&&D.quero&&D.quer&&D.pronto&&D.elePronto&&D.papel==='anfitriao'){ NET.certo({t:'inicio'}); duelComeca(); } else if(state==='end') duelFim(); }
 function duelHud(){                                     // avisos grandes no meio da tela
-  if(state!=='play') return; const cx=Wd/2, cy=Ht*.36, n=String(Math.max(1,Math.ceil(D.t)));
+  if(state!=='play') return;
+  if(HUDON&&D.hy){ const v=VOZ.st; txt(v==='on'?'MIC LIGADO':v==='mudo'?'MIC MUDO':v==='pede'?'PERMITA O MICROFONE':v==='negado'?'MIC BLOQUEADO':isTouch?'MIC: ativar voz':'M: ativar voz',D.hx,D.hy,9,v==='on'?C_HUD:v==='mudo'||v==='negado'?C_WARN:C_H2,'left');
+    if(VOZ.falando()) txt('● ADVERSÁRIO FALANDO',D.hx,D.hy+14*U,9,C_HUD,'left'); }
+  const cx=Wd/2, cy=Ht*.36, n=String(Math.max(1,Math.ceil(D.t)));
   if(D.fase==='contagem'){ txt('DUELO',cx,cy-44*U,14,C_HUD,'center'); txt(n,cx,cy,46,C_HUD,'center'); }
   else if(D.fase==='caido') txt('Voltando em '+n,cx,cy,22,C_WARN,'center');
   else if(D.fase==='fim') txt(D.vencedor===D.papel?'DUELO VENCIDO':'DUELO PERDIDO',cx,cy,30,D.vencedor===D.papel?C_HUD:C_WARN,'center');
@@ -2689,7 +2729,7 @@ P.pos.set(0,ground(0,6000)+700,6000); menu();
 { const c=new URLSearchParams(location.search).get('sala'); if(c!==null){ if(DCOD.test(c.toUpperCase())) duelConvite(c.toUpperCase()); else duelErro('Sala não encontrada ou expirada.'); } }   // link de convite
 if(!window.__noLoop) requestAnimationFrame(loop);
 window.__dbg={camera,renderer,scene,skyDome,SUN,seaMat,H};
-window.__duel={D,NET,duelMsg,duelBotao,duelLocal,valida,flares:()=>flares,flaresNoAr:()=>flareObjs.length,balas:()=>bullets,tti:()=>flareTTI,semente:v=>{ gseed=v; },sorte:()=>gseed,arcade:()=>ARC,pausado:()=>paused,agora:{get:()=>agora(),set:f=>{ agora=f; }}};
+window.__duel={D,NET,VOZ,volumes:()=>[MUSV,SFXV,VOZ.vol],ganho:()=>A.master.gain.value,duelMsg,duelBotao,duelLocal,valida,flares:()=>flares,flaresNoAr:()=>flareObjs.length,balas:()=>bullets,tti:()=>flareTTI,semente:v=>{ gseed=v; },sorte:()=>gseed,arcade:()=>ARC,pausado:()=>paused,agora:{get:()=>agora(),set:f=>{ agora=f; }}};
 window.__game={rep:{start:repStart,exit:repExit,seek:repSeek,toggle:repToggle,st:()=>REP,rec:()=>REC},BAY,bayQ:()=>bayQ.length,missiles:()=>missiles,audio:()=>A&&{wnd:A.wnd,rpm:A.rpm,ab:A.ab,dop:A.dop,g:A.g,st:AC.state,cone:A.cone,sup:A.sup,booms:A.booms||0},boom,emit,kill,step,startMission,P,state:()=>state,ents:()=>ents,action,K,set:(o)=>{ if(o.cam!==undefined) camMode=o.cam; if(o.w!==undefined) wIdx=o.w; if(o.orb){ orbA=o.orb[0]; orbP=o.orb[1]; orbD=o.orb[2]; orbAuto=false; } },info:()=>({state,mTime,hp:P.hp,tgt:tgt&&tgt.name,lockT,ammo,end:endRes,alive:ents.filter(e=>e.alive).length})};
 </script>
 </body>

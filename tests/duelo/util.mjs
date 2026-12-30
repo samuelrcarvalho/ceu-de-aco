@@ -39,7 +39,7 @@ export function cliente(url,{origem=url,q='criar=1'}={}){
 const CHROME=process.env.CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 export async function abreChrome(){
   const d=fs.mkdtempSync(path.join(os.tmpdir(),'ceu-chrome-'));
-  const p=spawn(CHROME,['--headless=new','--remote-debugging-port=0','--user-data-dir='+d,'--enable-unsafe-swiftshader','--mute-audio','--no-first-run','--disable-background-timer-throttling','--disable-renderer-backgrounding',
+  const p=spawn(CHROME,['--headless=new','--remote-debugging-port=0','--user-data-dir='+d,'--enable-unsafe-swiftshader','--mute-audio','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--no-first-run','--disable-background-timer-throttling','--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows','--disable-features=WebRtcHideLocalIpsWithMdns','--autoplay-policy=no-user-gesture-required','--window-size=1280,720','about:blank'],{detached:true,stdio:'ignore'});
   const f=path.join(d,'DevToolsActivePort'); await espera(()=>fs.existsSync(f)&&fs.readFileSync(f,'utf8').split('\n')[1],20000,'Chrome');
   const [porta,cam]=fs.readFileSync(f,'utf8').split('\n'), w=new WebSocket('ws://127.0.0.1:'+porta+cam); await espera(()=>w.readyState===1,5000,'DevTools');
