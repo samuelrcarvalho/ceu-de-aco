@@ -1,0 +1,12 @@
+{
+  "name": "ceu-de-aco-2",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "assets": {"directory": "./dist", "binding": "ASSETS", "not_found_handling": "404-page", "run_worker_first": ["/ws"]},
+  "routes": [{"pattern": "raptor2.tomzin.com.br", "custom_domain": true}],
+  "workers_dev": false,
+  "durable_objects": {"bindings": [{"name": "SALA", "class_name": "Sala"}]},
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["Sala"]}],
+  "ratelimits": [{"name": "LIMITE", "namespace_id": "4102", "simple": {"limit": 20, "period": 60}}],
+  "vars": {"SALA_TTL_MS": "600000", "LIMITE_ATIVO": "1"}
+}

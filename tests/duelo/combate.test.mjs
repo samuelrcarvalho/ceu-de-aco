@@ -1,0 +1,28 @@
+import {test,before,after} from 'node:test'; import assert from 'node:assert/strict';
+import {subirServidor,abreChrome,duasAbas,dorme} from './util.mjs';
+let S,C; before(async()=>{ [S,C]=await Promise.all([subirServidor({vars:{ICE_VAZIO:'1'}}),abreChrome()]); }); after(async()=>{ C&&await C.fim(); S&&S.parar(); });
+// B voando para o norte com A atrás dele, à distância d; __env guarda o que cada lado mandou pelo canal certo
+const cauda=async(d,arma)=>{ const j=await duasAbas({servidor:S,chrome:C}); await j.entra(); await j.passo(1/30,92);
+  for(const [p,z] of [[j.a,8000],[j.b,8000-d]]) await p.ev('(()=>{const P=__game.P;P.pos.set(0,3500,'+z+');P.q.set(0,0,0,1);P.speed=260;const N=__duel.NET,f=N.certo.bind(N);window.__env=[];N.certo=m=>{__env.push(m);f(m);};})()');
+  await j.passo(1/30,20); await j.a.ev('__game.set({w:'+arma+'})'); return j; };
+const hp='__game.P.hp', rhp='__duel.D.rival.hp', env=(p,t)=>p.ev('__env.filter(m=>m.t==="'+t+'").length');
+const trava=async j=>{ await j.passo(1/30,40); assert.ok((await j.a.ev('__game.info().lockT'))>1); };
+const fim=async j=>{ for(const p of [j.a,j.b]) assert.deepEqual(p.erros,[]); await j.fim(); };
+test('canhão',async()=>{ const j=await cauda(400,0); await j.a.ev('__game.K.fire=true'); await j.passo(1/30,10); await j.a.ev('__game.K.fire=false'); await j.passo(1/30,30);
+  assert.equal(await env(j.a,'bala'),5); assert.equal(await j.b.ev(hp),40); assert.equal(await j.a.ev(rhp),40); assert.equal(await j.a.ev(hp),100); await fim(j); });
+test('traçante do rival é só imagem',async()=>{ const j=await cauda(400,0); await j.a.ev('__game.K.fire=true'); let viu=0; for(let i=0;i<12;i++){ await j.passo(1/30); viu=Math.max(viu,await j.b.ev('__duel.balas().filter(b=>b.rival).length')); } await j.a.ev('__game.K.fire=false'); await j.passo(1/30,10);
+  assert.ok(viu>0); assert.equal(await env(j.b,'bala'),0); assert.equal(await j.b.ev(rhp),100); await fim(j); });
+test('míssil travado acerta uma vez, com alarme',async()=>{ const j=await cauda(2500,2); await trava(j); await j.a.ev('__game.action("fire")'); let alarme=false,viu=false;
+  await j.passo(1/30,300,async()=>{ alarme=alarme||await j.b.ev('__duel.tti()<1.5'); viu=viu||await j.b.ev('__game.missiles().length>0'); });
+  assert.ok(viu); assert.ok(alarme); assert.equal(await j.b.ev(hp),40); assert.equal(await env(j.b,'missil'),1); assert.equal(await env(j.a,'tiro'),1); assert.equal(await j.a.ev('__game.missiles().filter(m=>m.alive).length'),0); assert.equal(await j.a.ev(rhp),40); await fim(j); });
+test('flare na hora certa despista',async()=>{ const j=await cauda(2500,2); await trava(j); await j.a.ev('__game.action("fire")'); let ok=false; for(let i=0;i<300&&!ok;i++){ await j.passo(1/30); ok=await j.b.ev('__duel.tti()<1.4'); } assert.ok(ok);
+  await j.b.ev('__duel.semente(1);__game.action("flare")'); await j.passo(1/30,4); assert.equal(await j.a.ev('__game.missiles().every(m=>!m.target)'),true); let f=0; await j.passo(1/30,200,async i=>{ if(i<20) f=Math.max(f,await j.a.ev('__duel.flaresNoAr()')); });
+  assert.ok(f>=2); assert.equal(await j.b.ev(hp),100); assert.deepEqual(await j.b.ev('__env.filter(m=>m.t==="missil").map(m=>m.r)'),['despiste']); await fim(j); });
+test('míssil sem trava não persegue',async()=>{ const j=await cauda(2500,2); await j.b.ev('__game.P.pos.x+=1500'); await j.passo(1/30,3); await j.a.ev('__game.action("fire")'); await j.passo(1/30,250); assert.equal(await env(j.a,'tiro'),1); assert.equal(await j.a.ev('__env.find(m=>m.t==="tiro").trava'),false); assert.equal(await j.b.ev(hp),100); await fim(j); });
+test('vida antiga e repetição não contam',async()=>{ const j=await cauda(2500,2); const t=(id,vida)=>'__duel.duelMsg({t:"tiro",id:'+id+',w:"rd",p:[0,3500,9000],d:[0,0,-1],v:[0,0,-260],spd:260,drop:.28,trava:true,vida:'+vida+'})', V='__duel.D.vida';
+  await j.b.ev('__duel.duelMsg({t:"bala",vida:'+V+'-1})'); assert.equal(await j.b.ev(hp),100); await j.b.ev(t(50,V+'-1')); assert.equal(await j.b.ev('__game.missiles()[0].target===null'),true);
+  await j.b.ev(t(51,V)); await j.b.ev(t(51,V)); assert.equal(await j.b.ev('__game.missiles().length'),2); assert.equal(await j.b.ev('__game.missiles()[1].target===__game.P'),true);
+  await j.b.ev('__game.P.alive=false'); await j.passo(1/30,2); await j.b.ev('__game.P.alive=true'); await j.passo(1/30,200); assert.equal(await j.b.ev(hp),100); await fim(j); });
+test('valida recusa combate estranho',async()=>{ const p=await C.aba(S.url); const v=x=>p.ev('__duel.valida('+x+')'), t='{t:"tiro",id:1,w:"rd",p:[0,1,0],d:[0,0,-1],v:[0,0,0],spd:260,drop:.28,trava:true,vida:1';
+  assert.equal(await v(t+'}'),true); for(const x of ['w:"bomb"','w:"gun"','d:[0,0,0]','spd:1e9','drop:99','trava:1','id:-1']) assert.equal(await v(t+','+x+'}'),false,x);
+  assert.equal(await v('{t:"missil",id:1,r:"acerto"}'),true); assert.equal(await v('{t:"missil",id:1,r:"x"}'),false); assert.equal(await v('{t:"bala"}'),false); assert.equal(await v('{t:"flare"}'),true); await p.fecha(); });

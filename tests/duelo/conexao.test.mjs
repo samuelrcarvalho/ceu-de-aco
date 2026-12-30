@@ -1,0 +1,43 @@
+import {test,before,after} from 'node:test'; import assert from 'node:assert/strict';
+import {subirServidor,abreChrome,duasAbas,cliente,dorme,PARADO} from './util.mjs';
+let S,C; before(async()=>{ S=await subirServidor({vars:{ICE_VAZIO:'1'}}); C=await abreChrome(); }); after(async()=>{ C&&await C.fim(); S&&S.parar(); });
+const temMenu=async p=>assert.match(await p.texto(),/MENU/);
+
+test('conecta e fecha a sinalização',async()=>{ const j=await duasAbas({servidor:S,chrome:C}); const ce=await j.a.texto(); assert.ok(ce.includes('/?sala='+j.codigo));
+  await dorme(500); assert.equal(await j.b.ev('__duel.D.fase'),'fora'); assert.equal(await j.a.ev('__duel.D.fase'),'conectando');   // o convite não conecta sozinho
+  await j.entra(); assert.deepEqual([await j.a.ev('__duel.D.papel'),await j.b.ev('__duel.D.papel')],['anfitriao','convidado']);
+  for(const p of [j.a,j.b]){ await p.ate('!__duel.NET.ws',5000,'WebSocket fechado'); assert.equal(await p.ev('__duel.D.fase'),'contagem'); assert.deepEqual(p.erros,[]); }
+  await dorme(2300); assert.ok(await j.a.ev('__duel.D.rtt>0&&__duel.D.rtt<1000')); await j.fim(); });
+test('um lado abre depois',async()=>{ const atraso='{const P=RTCPeerConnection.prototype,f=P.createDataChannel;P.createDataChannel=function(...a){const c=f.apply(this,a);let h;Object.defineProperty(c,"onopen",{set(g){c.addEventListener("open",()=>setTimeout(g,1000));}});return c;};}';
+  const j=await duasAbas({servidor:S,chrome:C,antesB:atraso}); await j.entra(); await dorme(1500); for(const p of [j.a,j.b]) assert.equal(await p.ev('__duel.D.fase'),'contagem'); await j.fim(); });
+test('sala inexistente, digitada à mão',async()=>{ const p=await C.aba(S.url,PARADO); await p.clica('[data-duel=menu]');
+  await p.ev('duCod.value="zzzzzz"'); await p.clica('[data-duel=codigo]'); await p.ate('card.innerText.includes("Sala não encontrada ou expirada.")',5000); await temMenu(p);
+  await p.vai(S.url+'/?sala=%3Cimg%20src=x%3E'); assert.match(await p.texto(),/Sala não encontrada ou expirada\./); assert.equal(await p.ev('card.querySelectorAll("img").length'),0); await p.fecha(); });
+test('letra H no campo do código não abre a ajuda',async()=>{ const p=await C.aba(S.url,PARADO); await p.clica('[data-duel=menu]');
+  await p.ev('duCod.focus();duCod.dispatchEvent(new KeyboardEvent("keydown",{code:"KeyH",key:"h",bubbles:true}))'); assert.notEqual(await p.ev('help.style.display'),'block'); await p.fecha(); });
+test('sala cheia',async()=>{ const a=cliente(S.url), k=(await a.proxima('sala')).codigo, b=cliente(S.url,{q:'sala='+k}); await b.proxima('par');
+  const p=await C.aba(S.url+'/?sala='+k.toLowerCase(),PARADO); await p.clica('[data-duel=entrar]'); await p.ate('card.innerText.includes("Esta sala já está cheia.")',5000); await temMenu(p); assert.equal(await p.ev('location.search'),''); a.fecha(); b.fecha(); await p.fecha(); });
+test('servidor fora do ar',async()=>{ const s=await subirServidor(), p=await C.aba(s.url,PARADO); s.parar(); await dorme(800); await p.clica('[data-duel=menu]'); await p.clica('[data-duel=criar]');
+  await p.ate('card.innerText.includes("Servidor do multiplayer fora do ar.")',12000); await temMenu(p); await p.clica('[data-duel=sair]'); assert.match(await p.texto(),/MULTIPLAYER/); await p.fecha(); });
+test('versões diferentes',async()=>{ const j=await duasAbas({servidor:S,chrome:C}); await j.b.ev('__duel.NET.versao=2'); await j.b.clica('[data-duel=entrar]');
+  for(const p of [j.a,j.b]) await p.ate('card.innerText.includes("Versões diferentes do jogo: recarreguem a página.")',15000); await j.fim(); });
+test('rede bloqueada',async()=>{ const sem='{const P=RTCPeerConnection.prototype,f=P.setRemoteDescription;P.addIceCandidate=async()=>{};P.setRemoteDescription=function(d){return f.call(this,{type:d.type,sdp:d.sdp.replace(/a=candidate.*\\r\\n/g,"")});};}', j=await duasAbas({servidor:S,chrome:C,antesA:sem,antesB:sem});
+  for(const p of [j.a,j.b]) await p.ev('__duel.NET.limite=3000'); await j.b.clica('[data-duel=entrar]'); for(const p of [j.a,j.b]) await p.ate('card.innerText.includes("A rede de um dos jogadores bloqueou a conexão direta.")',6000); await j.fim(); });
+test('anfitrião desiste antes de conectar',async()=>{ const j=await duasAbas({servidor:S,chrome:C}); await j.a.clica('[data-duel=sair]'); assert.match(await j.a.texto(),/CÉU DE AÇO/); assert.equal(await j.a.ev('__duel.D.fase'),'fora');
+  await dorme(300); await j.b.clica('[data-duel=entrar]'); await j.b.ate('card.innerText.includes("Sala não encontrada")',5000); await j.fim(); });
+test('valida recusa dado estranho',async()=>{ const p=await C.aba(S.url,PARADO), v=js=>p.ev('__duel.valida('+js+')');
+  const e=x=>'Object.assign({t:"e",n:1,vida:1,tm:1,p:[0,0,0],q:[0,0,0,1],v:[0,0,0],eng:1,gt:1,hp:100,f:0},'+x+')';
+  assert.equal(await v(e('{}')),true); for(const x of ['{p:[NaN,0,0]}','{p:[Infinity,0,0]}','{p:["1",0,0]}','{p:[60001,0,0]}','{p:[0,0]}','{q:[0,0,0]}','{q:[0,0,0,0]}','{hp:null}','{n:-1}','{n:1.5}','{t:"zz"}','{t:"constructor"}','{t:"__proto__"}']) assert.equal(await v(e(x)),false,x);
+  for(const x of ['null','1','"e"','[]','{}']) assert.equal(await v(x),false,x); await p.fecha(); });
+test('partida espera o anfitrião voltar à aba',async()=>{ const vis='Object.defineProperty(document,"visibilityState",{get:()=>window.__vis||"visible"});', j=await duasAbas({servidor:S,chrome:C,antesA:vis}); await j.a.ev('window.__vis="hidden"');
+  await j.b.clica('[data-duel=entrar]'); await j.b.ate('card.innerText.includes("Adversário conectado")',8000); await j.a.ate('document.title.includes("Adversário chegou")',5000); await dorme(500); assert.deepEqual(await Promise.all([j.a,j.b].map(p=>p.ev('__duel.D.on'))),[false,false]);
+  await j.a.ev('window.__vis="visible";document.dispatchEvent(new Event("visibilitychange"))'); for(const p of [j.a,j.b]) await p.ate('__duel.D.fase==="contagem"',5000); assert.doesNotMatch(await j.a.ev('document.title'),/chegou/); await j.fim(); });
+test('quem percebe o bloqueio primeiro avisa o outro',async()=>{ const sem='{const P=RTCPeerConnection.prototype,f=P.setRemoteDescription;P.addIceCandidate=async()=>{};P.setRemoteDescription=function(d){return f.call(this,{type:d.type,sdp:d.sdp.replace(/a=candidate.*\\r\\n/g,"")});};}', j=await duasAbas({servidor:S,chrome:C,antesA:sem,antesB:sem});
+  await j.a.ev('__duel.NET.limite=1500'); await j.b.clica('[data-duel=entrar]'); for(const p of [j.a,j.b]) await p.ate('card.innerText.includes("Duelo interrompido")',8000); for(const p of [j.a,j.b]) assert.match(await p.texto(),/bloqueou a conexão direta/); await j.fim(); });
+const VIS='Object.defineProperty(document,"visibilityState",{get:()=>window.__vis||"visible"});', olha=(p,v)=>p.ev('window.__vis="'+(v?'visible':'hidden')+'";document.dispatchEvent(new Event("visibilitychange"))');
+test('convidado que sai da aba na espera também segura a partida',async()=>{ const j=await duasAbas({servidor:S,chrome:C,antesA:VIS,antesB:VIS}); await olha(j.a,false); await j.b.clica('[data-duel=entrar]'); await j.b.ate('card.innerText.includes("Adversário conectado")',8000);
+  await olha(j.b,false); await dorme(200); await olha(j.a,true); await dorme(500); assert.deepEqual(await Promise.all([j.a,j.b].map(p=>p.ev('__duel.D.on'))),[false,false]); assert.match(await j.a.texto(),/Adversário conectado/);
+  await olha(j.b,true); for(const p of [j.a,j.b]) await p.ate('__duel.D.fase==="contagem"',5000); await j.fim(); });
+test('revanche espera os dois na página',async()=>{ const j=await duasAbas({servidor:S,chrome:C,antesA:VIS,antesB:VIS}); await j.entra(); for(const p of [j.a,j.b]) await p.ev('__duel.D.fase="fim"'); await j.b.ev('__duel.duelBotao("revanche")'); await olha(j.b,false); await dorme(200); await j.a.ev('__duel.duelBotao("revanche")'); await dorme(300);
+  assert.equal(await j.a.ev('__duel.D.fase'),'fim'); await olha(j.b,true); for(const p of [j.a,j.b]) await p.ate('__duel.D.fase==="contagem"',5000); await j.fim(); });
+test('ola repetido não recomeça a partida',async()=>{ const j=await duasAbas({servidor:S,chrome:C}); await j.entra(); await j.passo(1/30,95); await j.b.ev('__duel.NET.certo({t:"ola",v:1,arc:false})'); await dorme(300); assert.deepEqual(await Promise.all([j.a,j.b].map(p=>p.ev('[__duel.D.fase,__duel.D.vida]'))),[['voo',1],['voo',1]]); await j.fim(); });

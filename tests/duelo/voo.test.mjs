@@ -1,0 +1,21 @@
+import {test,before,after} from 'node:test'; import assert from 'node:assert/strict';
+import {subirServidor,abreChrome,duasAbas,dorme} from './util.mjs';
+let S,C; before(async()=>{ [S,C]=await Promise.all([subirServidor({vars:{ICE_VAZIO:'1'}}),abreChrome()]); }); after(async()=>{ C&&await C.fim(); S&&S.parar(); });
+const est='(()=>{const P=__game.P,f=P.mesh.getWorldDirection(P.vel.clone()).negate();return {p:P.pos.toArray(),f:f.toArray(),s:P.speed,thr:P.thr,eng:P.eng,gt:P.gearT,chao:P.onGround,ammo:__game.info().ammo,fl:__duel.flares(),chaoY:Math.max(0,__dbg.H(P.pos.x,P.pos.z)),paused:__duel.pausado()}})()';
+test('largada, contagem e voo',async()=>{ const j=await duasAbas({servidor:S,chrome:C}); await j.entra(); const [a,b]=await Promise.all([j.a.ev(est),j.b.ev(est)]);
+  assert.ok(Math.abs(Math.hypot(...a.p.map((v,i)=>v-b.p[i]))-18000)<1); assert.equal(a.p[2],9000); assert.equal(b.p[2],-9000); assert.ok(a.f[2]<-.999); assert.ok(b.f[2]>.999);
+  for(const x of [a,b]){ assert.ok(Math.abs(x.p[1]-Math.max(3500,x.chaoY+1200))<1e-6); assert.equal(x.s,260); assert.deepEqual([x.thr,x.eng,x.gt,x.chao,x.fl],[.7,.7,1,false,20]); assert.deepEqual(x.ammo,[480,2,6,0,0]); }
+  await j.passo(1/30,85); assert.deepEqual((await j.a.ev(est)).p,a.p); assert.equal(await j.a.ev('__duel.D.fase'),'contagem');
+  await j.passo(1/30,35); assert.ok((await j.a.ev(est)).p[2]<8900); assert.ok((await j.b.ev(est)).p[2]>-8900); assert.equal(await j.b.ev('__duel.D.fase'),'voo');
+  for(const p of [j.a,j.b]) assert.deepEqual(p.erros,[]); await j.fim(); });
+test('sem pausa e sem replay',async()=>{ const j=await duasAbas({servidor:S,chrome:C}); await j.entra(); await j.passo(1/30,95); const tecla=c=>j.a.ev('dispatchEvent(new KeyboardEvent("keydown",{code:"'+c+'"}))');
+  let z=(await j.a.ev(est)).p[2]; const andou=async()=>{ await j.passo(1/30,10); const e=await j.a.ev(est); assert.equal(e.paused,false); assert.ok(e.p[2]<z-50); z=e.p[2]; };
+  await tecla('KeyP'); let t=await j.a.texto(); assert.match(t,/CONTINUAR/); assert.match(t,/SAIR DO DUELO/); assert.doesNotMatch(t,/REPLAY|REINICIAR/); await andou();
+  await j.a.clica('[data-duel=cont]'); assert.equal(await j.a.ev('panel.style.display'),'none'); await tecla('Escape'); await andou(); await tecla('Escape'); assert.equal(await j.a.ev('panel.style.display'),'none');
+  await tecla('KeyH'); assert.equal(await j.a.ev('help.style.display'),'block'); assert.doesNotMatch(await j.a.ev('help.innerText'),/PAUSADO|em pausa/); await andou(); await tecla('KeyH'); await andou();
+  assert.equal(await j.a.ev('__game.rep.rec()'),null); await j.fim(); });
+test('modo de voo do anfitrião vale só na partida',async()=>{ const j=await duasAbas({servidor:S,chrome:C,antesA:'localStorage.setItem("ceudeaco_voo","arc");',antesB:'localStorage.setItem("ceudeaco_voo","real");'}); await j.entra();
+  assert.equal(await j.b.ev('__duel.arcade()'),true); assert.equal(await j.b.ev('localStorage.getItem("ceudeaco_voo")'),'real'); await j.b.ev('__duel.duelBotao("sair")'); assert.equal(await j.b.ev('__duel.arcade()'),false);
+  await j.a.ate('card.innerText.includes("O adversário saiu.")',5000); await j.fim(); });
+test('lugar de volta',async()=>{ const p=await C.aba(S.url,'window.__noLoop=true;window.__noRender=true;'); const r=await p.ev('(()=>{const o=[];for(const x of [-24000,-12000,0,7000,24000])for(const z of [-24000,-9000,0,24000]) o.push([x,z,__duel.duelLocal(x,z)]);return o})()');
+  for(const [x,z,l] of r){ assert.ok(Math.hypot(l.x-x,l.z-z)>=15000); assert.ok(Math.abs(l.x)<=18000&&Math.abs(l.z)<=18000,JSON.stringify([x,z,l])); const d=Math.hypot(x-l.x,z-l.z); assert.ok((-Math.sin(l.yaw)*(x-l.x)-Math.cos(l.yaw)*(z-l.z))/d>.999); } await p.fecha(); });

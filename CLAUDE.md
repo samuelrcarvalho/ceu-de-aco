@@ -7,6 +7,8 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 - Abrir por servidor local, não por `file://` (o modelo 3D não carrega por arquivo): `python3 -m http.server 8000` e abrir `http://localhost:8000`.
 - `f22/` é o modelo 3D do caça (glTF). Sem ele o jogo usa o avião desenhado por código (`raptorModel()`).
 
+- Multiplayer (duelo) local: `worker/montar.sh` e, dentro de `worker/`, `npx wrangler@4 dev`; abrir `http://localhost:8787` em duas janelas. Pelo `http.server` só a campanha funciona. `worker/dist/` é gerada: rodar `montar.sh` antes de publicar. Em `worker/`, `npx wrangler@4 deploy -c wrangler.raptor2.jsonc` publica em raptor2.tomzin.com.br; sem o `-c`, vai para raptor.tomzin.com.br.
+
 ## Convenções
 - Eixos: Y para cima, frente = −Z, direita = +X. Unidades em metros e m/s.
 - Estado do jogador: objeto `P` (pos, q, speed, thr, eng, nz, gear, gearT, onGround, airT, stall...). `P.q` é o próprio quaternion da malha.
@@ -21,9 +23,11 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 - Missões: `MISSIONS` (0 = voo livre). Vitória exige pousar e parar na base.
 - Replay: grava comandos e duração de cada quadro (`REC`, `recFrame()`) e refaz a simulação (`REP`, `repFrame()`, `simFrame()`). Qualquer sorteio que mude o jogo tem de usar `grnd()` (com semente), não `Math.random()`, e todo estado da simulação tem de ser zerado em `startMission()`, senão o replay diverge.
 - Flares: `dropFlares()`, alarme a 1,5 s do impacto em `flareAlarm()` (`FL_WARN`, `FL_WIN`). Trava da GBU-32: `bombReach()` simula a queda guiada e tem de acompanhar as contas da bomba em `updateProjectiles()`.
+- Duelo 1 contra 1: bloco `/* ---------- duelo` no `index.html` (estado `D`, conexão `NET`, mensagens em `duelMsg()`, validadas por `DMSG`/`valida()`). Cada navegador simula o próprio avião; o adversário é o item `D.rival` de `ents`, movido por `rivalMostra()`. Quem é alvo decide o míssil, quem criou a sala conta os pontos e decide a ausência. A partida só começa com as duas páginas visíveis (`duelPronto()`). Mudou o formato das mensagens: aumentar `NET.versao`. Servidor de salas (só apresenta os dois): `worker/index.js`, um Durable Object por sala. TURN opcional pelos segredos `TURN_KEY_ID` e `TURN_KEY_API_TOKEN`.
 - Armamento: escolhido no briefing (`armory()`), limitado pelos compartimentos (`LD_MAIN`, `LD_SIDE`, `LD_COST`, cargas prontas em `LD_PRE`); `getLoad(i)` devolve a carga salva da missão.
 
 ## Testes
+- Duelo e regressão da campanha: `node --test tests/duelo/*.test.mjs` (usa o Chrome instalado e o wrangler por `npx`, sem Playwright). `regressao.test.mjs` compara o voo com `referencia.json`; se o modelo de voo mudar de propósito, regravar com `GRAVA=<commit>`.
 - `tests/*.py` usam Playwright + Chrome sem tela. Eles geram `test.html` trocando as URLs de CDN por `tests/vendor/`.
 - Os caminhos dentro dos scripts (`/home/claude/game`, `/home/claude/test`) são do ambiente antigo: ajustar antes de rodar.
 - Sem Playwright, dá para testar com o Chrome instalado: abrir sem tela com `--remote-debugging-port` e comandar pelo protocolo DevTools usando o `WebSocket` do Node (sem dependências).

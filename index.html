@@ -63,6 +63,8 @@ details{margin-top:12px;font-size:13px} summary{cursor:pointer;color:var(--hud)}
 .arm small{display:block;opacity:.7;font-size:11px;margin-top:1px} .arm>b{text-align:center;font-size:17px;color:var(--hud)}
 .arm button{height:36px;border-radius:8px;border:1px solid var(--line);background:rgba(141,255,192,.08);color:var(--hud);font-weight:700;font-size:18px}
 .arm button[disabled]{opacity:.3;cursor:default}
+#duCod{width:100%;box-sizing:border-box;padding:11px;border-radius:10px;border:1px solid var(--line);background:rgba(141,255,192,.06);color:var(--hud);font:700 20px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.3em;text-align:center;text-transform:uppercase}
+#duLink{user-select:text;-webkit-user-select:text;word-break:break-all;color:var(--hud);font-size:13px} #duCodigo{user-select:text;-webkit-user-select:text;color:var(--hud);letter-spacing:.2em}
 .slots{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin:6px 0 2px} .slots i{height:9px;border-radius:3px;border:1px solid var(--line)} .slots i.on{background:var(--hud)}
 </style>
 <div id="panel"><div id="card"></div></div>
@@ -1170,7 +1172,7 @@ P.mesh.userData.strobe={visible:false};   // luzes de navegação e pisca removi
     for(const [n,kind,k] of [['aileron_l_25','te','a'],['aileron_r_29','te','a'],['wingflap_l_27','te','f'],['wingflap_r_30','te','f'],['rudder_18','fin','r'],['rudder001_37','fin','r']]) add(byName[n],kind,k);
     P.mesh.userData.surf=S;
     for(const f of P.mesh.userData.flames){ f.position.set(Math.sign(f.position.x)*.55,.3,6.95); f.children[0].scale.x=1.25; }   // centro dos bocais do modelo
-    P.mesh.userData.real=true;
+    P.mesh.userData.real=true; if(D.rival) rivalModelo();   // o modelo chegou no meio de um duelo
   }catch(e){ console.warn('modelo 3D não aplicado',e); } },undefined,()=>{});
 })();
 mkType('fire',glowT,0xff8a2a,true,1); mkType('flash',glowT,0xfff2cc,true,1); mkType('smoke',lumpT,0x45464a,false,.85); mkType('white',lumpT,0xf3f5f7,false,.7);
@@ -1260,7 +1262,7 @@ function updateParts(dt){
   parts=parts.filter(p=>!p.dead);
 }
 function damage(o,amt){
-  if(!o.alive) return;
+  if(!o.alive||o===D.rival) return;                      // no duelo, quem desconta a integridade do adversário é ele mesmo
   o.hp-=amt;
   if(o===P){ hitFlash=.5; if(P.hp<=0) playerDown('Sua aeronave foi abatida.'); return; }
   if(o.hp<=0) kill(o);
@@ -1282,6 +1284,7 @@ function playerDown(why){
   boom(P.pos,90); fx.push({pos:P.pos.clone(),t:0,life:14,rate:.14,acc:0}); finish(false,why);
 }
 function finish(win,why){
+  if(D.on){ duelQueda(why); return; }                    // no duelo a queda não encerra nada: vale ponto e o avião volta
   if(endRes) return;
   endRes={win,why}; endT=win?2.2:2.6;
   if(win) say('MISSÃO CUMPRIDA'); else say('MISSÃO FRACASSADA',true);
@@ -1371,6 +1374,7 @@ function release(w,bay){
   const m=lastWeapon=launch(P,locked?tgt:null,w,fwd,w.id);
   m.pos.copy(p0); m.drop=side?.09:.28; m.spd=Math.min(P.speed,w.speed); m.vel=P.vel.clone().addScaledVector(up,side?-1.5:-8).addScaledVector(right,side*3);
   m.mesh.scale.setScalar(.7); m.glow=m.mesh.children[m.mesh.children.length-1]; m.glow.visible=false; orient(m.mesh,m.dir);
+  if(D.on){ m.duel='eco'; m.did=++D.tiroTx; NET.certo({t:'tiro',id:m.did,w:w.id,p:D3(m.pos),d:m.dir.toArray(),v:D3(m.vel),spd:m.spd,drop:m.drop,trava:!!locked,vida:D.rival.vida}); }
   say(locked?w.name.split(' ')[0]+' disparado · '+tgt.name:w.name.split(' ')[0]+' disparado sem trava');
 }
 let gunCd=0;
@@ -1395,30 +1399,34 @@ function gunHit(b){
 }
 const rvn=()=>Math.random()*2-1;
 const bulG=new THREE.BoxGeometry(.4,.4,16), bulM=new THREE.MeshBasicMaterial({color:0xffe9a0,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false});
+function tracer(pos,q,f,vel,rival){                    // rival = traçante do adversário no duelo: só imagem, quem confere o acerto é ele
+  const mesh=new THREE.Mesh(bulG,bulM); mesh.position.copy(pos).addScaledVector(f,8);
+  mesh.quaternion.copy(q); scene.add(mesh);
+  bullets.push({mesh,pos:mesh.position,vel:f.clone().multiplyScalar(1100+vel),life:1.3,born:true,rival});
+}
 function fireGun(dt){
   gunCd-=dt; if(gunCd>0||ammo[0]<=0) return;
   gunCd=.055; ammo[0]--; stats.shots++;
   // boca do canhão: raiz da asa direita, como no F-22. O traçante (16 m) nasce com a cauda no cano e só começa a andar no quadro seguinte.
   const muz=_v.copy(P.pos).addScaledVector(right,1.5).addScaledVector(up,.85).addScaledVector(fwd,2);
-  const mesh=new THREE.Mesh(bulG,bulM); mesh.position.copy(muz).addScaledVector(fwd,8);
-  mesh.quaternion.copy(P.q); scene.add(mesh);
-  bullets.push({mesh,pos:mesh.position,vel:fwd.clone().multiplyScalar(1100+P.speed),life:1.3,born:true});
+  tracer(muz,P.q,fwd,P.speed,false);
   emit('flash',muz,P.vel,camMode===0||camMode===7?.9:2.2,.05,0,0);   // clarão no cano; menor nas câmeras de cabine, onde ele fica a poucos metros dos olhos
   noise(.07,2600,.09);
 }
 // Flares: saem em pares (um para cada lado), quatro pares em meio segundo. Cada um é um ponto muito brilhante que tremula,
 // cai em arco por ~4 s, pinga faíscas e deixa um rastro de fumaça branca.
 let flareObjs=[], flareQ=0, flareQT=0;
-function flareSpawn(side){
+function flareSpawn(side,o){
+  const fwd=new V3(0,0,-1).applyQuaternion(o.mesh.quaternion), up=new V3(0,1,0).applyQuaternion(o.mesh.quaternion), right=new V3(1,0,0).applyQuaternion(o.mesh.quaternion);
   const core=glowSprite(0xfff6d8,0,0,0,10), halo=glowSprite(0xffb060,0,0,0,34); core.renderOrder=4; halo.renderOrder=3;
-  const pos=new V3().copy(P.pos).addScaledVector(fwd,-9).addScaledVector(up,-1).addScaledVector(right,side*2);
-  const vel=new V3().copy(P.vel).multiplyScalar(.93).addScaledVector(right,side*(34+Math.random()*12)).addScaledVector(up,-22-Math.random()*8);
+  const pos=new V3().copy(o.pos).addScaledVector(fwd,-9).addScaledVector(up,-1).addScaledVector(right,side*2);
+  const vel=new V3().copy(o.vel).multiplyScalar(.93).addScaledVector(right,side*(34+Math.random()*12)).addScaledVector(up,-22-Math.random()*8);
   core.position.copy(pos); halo.position.copy(pos); scene.add(core); scene.add(halo);
   flareObjs.push({core,halo,pos,vel,t:0,life:3.8+Math.random()*.6,acc:0,ph:Math.random()*9});
-  emit('flash',pos,P.vel,14,.08,0,0);
+  emit('flash',pos,o.vel,14,.08,0,0);
 }
 function updateFlares(dt){
-  if(flareQ>0){ flareQT-=dt; if(flareQT<=0&&P.alive){ flareQT=.13; flareQ--; flareSpawn(1); flareSpawn(-1); noise(.05,1800,.05); } }
+  if(flareQ>0){ flareQT-=dt; if(flareQT<=0&&P.alive){ flareQT=.13; flareQ--; flareSpawn(1,P); flareSpawn(-1,P); noise(.05,1800,.05); } }
   for(const f of flareObjs){
     f.t+=dt; const drag=Math.exp(-.3*dt); f.vel.multiplyScalar(drag); f.vel.y-=16*dt; f.pos.addScaledVector(f.vel,dt);
     const k=Math.min(1,f.t/.12)*sstep(f.life,f.life-.7,f.t), fl=.75+.25*Math.sin(f.t*47+f.ph)*Math.sin(f.t*31+f.ph*2)+.12*Math.random();
@@ -1450,8 +1458,9 @@ function dropFlares(){
   let fooled=0, early=0;
   for(const m of missiles) if(m.alive&&m.target===P&&m.pos.distanceTo(P.pos)<4500){
     const inWin=missileTTI(m)<=FL_WIN;
-    if(grnd()<(inWin?.85:.2)){ m.target=null; fooled++; } else if(!inWin) early++; }
+    if(grnd()<(inWin?.85:.2)){ m.target=null; fooled++; if(m.duel==='real') NET.certo({t:'missil',id:m.did,r:'despiste'}); } else if(!inWin) early++; }
   say(fooled?'FLARES · míssil despistado':early?'FLARES · cedo demais':'FLARES');
+  if(D.on) NET.certo({t:'flare'});
   noise(.25,3000,.12);
 }
 function nextTarget(){
@@ -1570,15 +1579,19 @@ function clearWorld(){
   for(const p of parts){ scene.remove(p.sp); pool.push(p.sp); } parts.length=0; fx.length=0;
   for(const f of flareObjs){ scene.remove(f.core); scene.remove(f.halo); } flareObjs=[]; flareQ=0;
 }
+// Avião novo em folha: comandos, avaria, combustível, armas da carga e trava
+function resetPlayer(load){
+  gunCd=0; baySide=1; bayAlt=1; P.vel.set(0,0,0); P.vy0=0; flareTTI=Infinity; flareBeepT=0;
+  P.q.set(0,0,0,1); P.speed=260; P.thr=.7; P.hp=100; P.fuel=FUEL_MAX; P.alive=true; P.mesh.visible=true; P.brk=0; brakeLock=false; bayReset();
+  prevF.set(0,0,-1); P.rotW=0; P.g=1; P.nz=1; P.wr=0; P.wy=0; P.eng=0; P.hum=0; P.vap=0; P.sup=false; for(const t of trails) t.pts.length=0;
+  loadNow=load; ammo=WEAP.map(w=>w.id==='gun'?w.max:loadNow[w.id]||0); flares=20; wIdx=0; for(let k=1;k<WEAP.length;k++) if(ammo[k]>0){ wIdx=k; break; } tgt=null; camTg=null; camTgT=0; lockT=0; lastWeapon=null; flyPos=null; hitFlash=0;
+}
 function startMission(i,rep){
   initAudio(); clearWorld();
   if(rep){ seed=REC.seed; gseed=REC.g; }                                   // replay: mesmas sementes da partida gravada
   else{ REP.on=false; repUI(false); gseed=1+Math.floor(Math.random()*2e9); REC={mi:i,seed,g:gseed,load:getLoad(i),dt:[],k:[],sx:[],sy:[],thr:[],t:[],chk:[],act:[]}; }
-  gunCd=0; baySide=1; bayAlt=1; P.vel.set(0,0,0); P.vy0=0; flareTTI=Infinity; flareBeepT=0;
   mIndex=i; M={}; mTime=0; endRes=null; endT=0; msgs=[]; stats={shots:0,kills:0};
-  P.q.set(0,0,0,1); P.speed=260; P.thr=.7; P.hp=100; P.fuel=FUEL_MAX; P.alive=true; P.mesh.visible=true; P.brk=0; brakeLock=false; bayReset();
-  prevF.set(0,0,-1); P.rotW=0; P.g=1; P.nz=1; P.wr=0; P.wy=0; P.eng=0; P.hum=0; P.vap=0; P.sup=false; for(const t of trails) t.pts.length=0;
-  loadNow=rep?REC.load:getLoad(i); ammo=WEAP.map(w=>w.id==='gun'?w.max:loadNow[w.id]||0); flares=20; wIdx=0; for(let k=1;k<WEAP.length;k++) if(ammo[k]>0){ wIdx=k; break; } tgt=null; camTg=null; camTgT=0; lockT=0; lastWeapon=null; flyPos=null; hitFlash=0;
+  resetPlayer(rep?REC.load:getLoad(i));
   MISSIONS[i].setup();
   if(!M.base) M.base=addGround('base',0,12500,{team:0,hp:9999,name:'Porto Âmbar'});
   // decolagem: avião parado na cabeceira sul da pista, apontado para o norte
@@ -1608,16 +1621,17 @@ let helpOpen=false, helpPaused=false;
 function toggleHelp(show){
   // H mostra a lista de teclas em qualquer tela; durante o voo, pausa enquanto estiver aberta
   helpOpen=show===undefined?!helpOpen:show;
-  const fly=state==='play'&&!REP.on;
+  const fly=state==='play'&&!REP.on&&!D.on;               // o duelo não para enquanto a ajuda está aberta
   if(helpOpen){ $('helpKeys').innerHTML=KEYS; $('helpT').textContent=fly?'PAUSADO':'AJUDA'; $('helpN').textContent='H ou Esc fecha'+(fly?' · o jogo fica em pausa enquanto a ajuda está aberta':'');
     $('hMus').value=Math.round(MUSV*100); $('hMusV').textContent=volTxt(MUSV); $('hSfx').value=Math.round(SFXV*100); $('hSfxV').textContent=volTxt(SFXV); $('help').scrollTop=0; }
   $('help').style.display=helpOpen?'block':'none';
-  if(state==='play'){ if(helpOpen){ helpPaused=!paused; paused=true; } else if(helpPaused){ paused=false; helpPaused=false; } }
+  if(state==='play'&&!D.on){ if(helpOpen){ helpPaused=!paused; paused=true; } else if(helpPaused){ paused=false; helpPaused=false; } }
   for(const k in K) K[k]=false;
 }
 $('helpX').addEventListener('click',()=>toggleHelp(false));
 $('help').addEventListener('input',e=>{ const m=e.target.id==='hMus'; (m?setMusic:setSfx)(e.target.value/100); $(m?'hMusV':'hSfxV').textContent=volTxt(e.target.value/100); });
 addEventListener('keydown',e=>{
+  if(e.target.id==='duCod') return;                       // digitando o código da sala
   if(e.code==='KeyH'&&!e.repeat){ toggleHelp(); e.preventDefault(); return; }
   if(helpOpen){ if(e.code==='Escape') toggleHelp(false); e.preventDefault(); return; }
   if(REP.on){ repKey(e); return; }
@@ -1692,9 +1706,10 @@ function syncThrottle(){ const h=160*P.thr; $('thrKnob').style.bottom=(15+h)+'px
 // Em alta velocidade o comando elétrico usa deflexões menores; com o trem baixado os flaperons descem; freando na pista, tudo abre como freio aerodinâmico.
 const _sq=new Q(), _sx=new V3(1,0,0);
 // pós-combustor: acende e apaga aos poucos, pulsa de leve e fica mais comprido no ar rarefeito
-function flameUpd(){ const pw=sstep(.88,1,P.eng===undefined?P.thr:P.eng); FLT.value=mTime; FLP.value=pw;
-  const len=(.55+.45*pw)*(1+Math.min(Math.max(P.pos.y,0),15000)/30000)*(1+.05*Math.sin(mTime*23)+.03*Math.sin(mTime*61));
-  for(const f of P.mesh.userData.flames){ f.visible=pw>.01; f.scale.z=len;
+function flameUpd(){ const pw=sstep(.88,1,P.eng===undefined?P.thr:P.eng); FLT.value=mTime; FLP.value=pw; flamePose(P.mesh,pw); }
+function flamePose(mesh,pw){
+  const len=(.55+.45*pw)*(1+Math.min(Math.max(mesh.position.y,0),15000)/30000)*(1+.05*Math.sin(mTime*23)+.03*Math.sin(mTime*61));
+  for(const f of mesh.userData.flames){ f.visible=pw>.01; f.scale.z=len;
     if(!f.userData.gl){ const g=new THREE.Sprite(new THREE.SpriteMaterial({map:glowT,color:0xffb265,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending})); g.position.z=.12; g.renderOrder=3; f.add(g); f.userData.gl=g; }   // clarão na boca do bocal
     const g=f.userData.gl, k=1.5+.12*Math.sin(mTime*37); g.scale.set(k,k/len,1); g.material.opacity=.85*pw; } }
 function moveSurfaces(dt,pitch,roll,yaw){ const S=P.mesh.userData.surf; if(!S) return;
@@ -1702,6 +1717,11 @@ function moveSurfaces(dt,pitch,roll,yaw){ const S=P.mesh.userData.surf; if(!S) r
   const tg={eL:-pitch*.42*fb+roll*.2*fb, eR:-pitch*.42*fb-roll*.2*fb, aL:roll*.4*fb-brake*.5, aR:-roll*.4*fb-brake*.5,
     fL:fl+roll*.15*fb+brake*.3, fR:fl-roll*.15*fb+brake*.3, rL:rd-brake*.5, rR:rd+brake*.5};
   for(const n in tg){ const h=S[n]; if(!h) continue; h.a+=(tg[n]-h.a)*k; h.pv.quaternion.copy(h.base).multiply(_sq.setFromAxisAngle(_sx,h.a)); } }
+function gearPose(mesh,g){   // pernas e portas do trem na posição g (0 = baixado, 1 = recolhido)
+  const rig=mesh.userData.gearRig, legK=sstep(0,.72,g), doorK=sstep(.55,1,g);
+  if(rig){ for(const l of rig.legs){ l.pv.rotation[l.ax]=l.ang*legK; l.pv.visible=g<.995; } for(const d of rig.doors) d.pv.rotation[d.ax]=d.ang*doorK; }
+  else mesh.userData.gear.visible=g<.6;
+}
 function updatePlayer(dt){
   updateBays(dt);
   const pitch=clamp((K.upk?1:0)-(K.down?1:0)+stickY,-1,1), roll=clamp((K.rightk?1:0)-(K.left?1:0)+stickX,-1,1), yaw=(K.yawR?1:0)-(K.yawL?1:0);
@@ -1709,9 +1729,7 @@ function updatePlayer(dt){
   // Trem de pouso: o comando (P.gear) só dá a ordem; o movimento real (P.gearT: 0 = baixado e travado, 1 = recolhido) leva ~5 s.
   // Ao recolher: as pernas giram para dentro dos alojamentos e depois as portas fecham. Ao baixar: portas abrem, depois as pernas descem.
   { const was=P.gearT; P.gearT=clamp(P.gearT+(P.gear?-1:1)*dt/5,0,1);
-    const rig=P.mesh.userData.gearRig, legK=sstep(0,.72,P.gearT), doorK=sstep(.55,1,P.gearT);
-    if(rig){ for(const l of rig.legs){ l.pv.rotation[l.ax]=l.ang*legK; l.pv.visible=P.gearT<.995; } for(const d of rig.doors) d.pv.rotation[d.ax]=d.ang*doorK; }
-    else P.mesh.userData.gear.visible=P.gearT<.6; }
+    gearPose(P.mesh,P.gearT); }
   const gearDn=P.gearT<.5;
   P.brk=(P.brk||0)+((braking()?1:0)-(P.brk||0))*Math.min(1,dt*5);            // as superfícies levam uma fração de segundo para abrir como freio
   if(P.onGround){
@@ -1807,7 +1825,7 @@ function updatePlayer(dt){
     }
   }
   const lim=Math.max(Math.abs(P.pos.x),Math.abs(P.pos.z));
-  if(lim>24500) finish(false,'Você abandonou a área de missão.');
+  if(lim>24500){ if(D.on) playerDown('Você abandonou a área de combate.'); else finish(false,'Você abandonou a área de missão.'); }
   M.oob=lim>21500;
   // carga G a partir da curva que o avião está de fato fazendo; umidade pela altitude e pela água por perto
   { const om=prevF.angleTo(fwd)/Math.max(dt,1e-3); prevF.copy(fwd);
@@ -1891,7 +1909,8 @@ function updateProjectiles(dt){
     if(m.spd!==undefined){ m.spd=Math.min(m.cfg.speed,m.spd+900*dt); if(m.mesh.scale.x<1.4) m.mesh.scale.setScalar(Math.min(1.4,m.mesh.scale.x+1.6*dt)); }   // o motor leva um instante para levar o míssil à velocidade de cruzeiro
     m.pos.addScaledVector(m.dir,(m.spd!==undefined?m.spd:m.cfg.speed)*dt); orient(m.mesh,m.dir);
     m.pt-=dt; if(m.pt<=0){ m.pt=.04; puff(m.pos,2.2); emit('fire',m.pos,ZERO,7,.1,0,0); }
-    if(hit){ damage(hit,m.cfg.dmg); m.alive=false; boom(m.pos,25); }
+    if(hit&&m.duel==='eco') m.alive=false;                 // duelo: a cópia de quem atirou some, e a explosão vem quando o alvo confirma
+    else if(hit){ if(m.duel==='real') NET.certo({t:'missil',id:m.did,r:'acerto'}); damage(hit,m.cfg.dmg); m.alive=false; boom(m.pos,25); }
     else if(m.pos.y<ground(m.pos.x,m.pos.z)){
       m.alive=false; boom(m.pos,30);
       if(m.target&&!m.target.air&&m.target.pos.distanceTo(m.pos)<110) damage(m.target,m.cfg.dmg);
@@ -1903,10 +1922,10 @@ function updateProjectiles(dt){
     b.life-=dt; if(b.born) b.born=false; else b.pos.addScaledVector(b.vel,dt);
     let dead=b.life<=0;
     if(!dead&&b.pos.y<ground(b.pos.x,b.pos.z)){ dead=true; gunHit(b); }
-    if(!dead) for(const e of ents){
+    if(!dead&&!b.rival) for(const e of ents){
       if(!e.alive||e.team!==1) continue;
       _v.copy(e.pos); if(!e.air) _v.y+=8;
-      if(_v.distanceToSquared(b.pos)<e.r*e.r){ damage(e,12); puff(b.pos,5,flareM); dead=true; break; }
+      if(_v.distanceToSquared(b.pos)<e.r*e.r){ if(e===D.rival) NET.certo({t:'bala',vida:e.vida}); else damage(e,12); puff(b.pos,5,flareM); dead=true; break; }
     }
     if(dead){ b.dead=true; scene.remove(b.mesh); }
   }
@@ -2188,7 +2207,7 @@ function drawHUD(mode){
   txt(('00'+Math.round(hd)%360).slice(-3)+'°',cx,top+12*U,15,C_HUD,'center');
   txt('POT '+Math.round(P.thr*100)+'%'+(P.fuel<=0?' · MOTOR APAGADO':P.thr>.9?' · PÓS-COMB.':'')+(braking()?' · FREIO':''),cx,top+27*U,10,P.thr>.9?'#ffb347':C_HUD,'center');
   // objetivo, integridade, mensagens
-  const mi=MISSIONS[mIndex];
+  const mi=curM();
   txt(mi.free?'Voo livre · pouse em Porto Âmbar para encerrar ('+distTxt(P.pos.distanceTo(M.base.pos))+')':M.rtb?'Objetivo cumprido · pouse em Porto Âmbar ('+distTxt(P.pos.distanceTo(M.base.pos))+')':mi.status(),cx,top+46*U,11,M.rtb&&!mi.free?'#ffb347':'#e6f2ee','center');
   const t=Math.floor(mTime); txt(Math.floor(t/60)+':'+('0'+t%60).slice(-2),cx,top+60*U,10,C_HUD,'center');
   let my=top+82*U;
@@ -2239,10 +2258,11 @@ const HELP=[
  ['MOTOR E FREIO',[['R F | + −','mais e menos potência; acima de 90% liga o pós-combustor'],['6 7 8 9','potência direto em 60, 70, 80 e 90%'],['0','motor em 0%'],['B','freio aerodinâmico e de roda enquanto segurar'],['Ctrl B','trava e destrava o freio']]],
  ['ARMAS',[['Espaço','disparar'],['Tab','trocar de arma'],['T','próximo alvo'],['V','flares: soltar quando o alarme tocar']]],
  ['CÂMERA E HUD',[['C X','próxima câmera e câmera anterior'],['1 2 3 4 5','câmera direta'],[', .','zoom na câmera Órbita'],['U','mostrar ou esconder o HUD'],['Mouse','arrastar gira a câmera em volta do avião, roda dá zoom, duplo clique centraliza']]],
- ['GERAL',[['P','pausa'],['H','abrir e fechar esta ajuda'],['Esc','fechar a ajuda']]],
+ ['GERAL',[['P','pausa; no duelo abre o menu, mas o jogo continua'],['H','abrir e fechar esta ajuda'],['Esc','fechar a ajuda']]],
  ['REPLAY',[['Espaço','pausar e continuar'],['← →','voltar e avançar 10 s'],['↑ ↓','velocidade'],['C X','trocar de câmera'],['1 2 3 4 5','câmera direta'],['6','câmera de rota, de trás e de longe; a roda muda a distância'],['L','câmera livre'],['W A S D','andar com a câmera livre'],['R F','subir e descer a câmera livre'],['Mouse','na câmera livre: roda aproxima e afasta, arrastar gira, botão direito ou Shift+arrastar desloca, duplo clique no terreno leva a câmera para lá, olhando o avião'],['Esc','sair do replay']]]];
 const KEYS=HELP.map(g=>'<div class="hg"><h3>'+g[0]+'</h3>'+g[1].map(r=>'<div class="hr"><span>'+r[0].split(' ').map(k=>k==='|'?'<i>ou</i>':k==='Mouse'?'Mouse':'<kbd>'+k+'</kbd>').join('')+'</span><span>'+r[1]+'</span></div>').join('')+'</div>').join('');
 function setPause(v){
+  if(D.on){ duelPausa(!D.menu); return; }
   paused=v;
   if(v){ card.innerHTML='<h2>PAUSA</h2><p>'+MISSIONS[mIndex].name+'</p><button class="go" data-resume="1">CONTINUAR</button><button class="go ghost" data-go="'+mIndex+'">REINICIAR</button>'+(REC&&REC.dt.length?'<button class="go ghost" data-rep="1">REPLAY</button>':'')+'<button class="go ghost" data-menu="1">SAIR PARA O MENU</button>'+unitsHTML();
     $('panel').style.display='flex'; $('touch').style.display='none'; }
@@ -2252,6 +2272,7 @@ function menu(){
   state='menu'; paused=false;
   let h='<h1>CÉU DE AÇO</h1><div class="sub">combate aéreo arcade · jogo original para navegador</div>';
   MISSIONS.forEach((m,i)=>{ h+='<button class="mbtn" data-m="'+i+'"'+(i>unlocked?' disabled':'')+'><b>'+(i+1)+' · '+m.name+'</b><small>'+m.type+(i>unlocked?' · bloqueada':'')+'</small></button>'; });
+  h+='<button class="mbtn" data-duel="menu"><b>MULTIPLAYER</b><small>Duelo 1 contra 1 por link</small></button>';
   h+='<details id="cfg"><summary>Configurações</summary>'+unitsHTML()+'</details><details><summary>Controles</summary>'+(isTouch?'<p>Toque e arraste em qualquer área livre da tela para pilotar: onde o dedo encosta vira o centro do manche (arraste para baixo para subir). A manete fica à esquerda: para cima acelera, e o topo laranja liga o pós-combustor. Botões à direita: FOGO, FREIO (segure para frear no ar e no chão), ARMA, ALVO, CÂM, FLARE e TREM (recolhe o trem depois da decolagem e baixa para pousar). Na câmera Órbita, a metade direita da tela gira em volta do avião (pinça aproxima) e a esquerda continua sendo o manche. Fica melhor com o aparelho deitado.</p>':'')+KEYS+'</details>';
   show(h);
 }
@@ -2289,7 +2310,8 @@ function debrief(){
 }
 card.addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b||b.disabled) return;
-  if(b.dataset.ld){ const a=b.dataset.ld.split(','), l=Object.assign({},getLoad(armI)); l[a[0]]+=+a[1]; setLoad(armI,l); armory(armI,true); }
+  if(b.dataset.duel) duelBotao(b.dataset.duel);
+  else if(b.dataset.ld){ const a=b.dataset.ld.split(','), l=Object.assign({},getLoad(armI)); l[a[0]]+=+a[1]; setLoad(armI,l); armory(armI,true); }
   else if(b.dataset.pre!==undefined){ setLoad(armI,Object.assign({},LD_PRE[+b.dataset.pre].l)); armory(armI,true); }
   else if(b.dataset.arm!==undefined) armory(+b.dataset.arm);
   else if(b.dataset.m!==undefined) briefing(+b.dataset.m);
@@ -2391,11 +2413,255 @@ $('rep').addEventListener('click',e=>{
 $('repT').addEventListener('input',e=>repSeek(+e.target.value)); $('repT').addEventListener('change',e=>e.target.blur());
 
 /* ---------- laço principal ---------- */
+/* ---------- duelo ----------
+   Multiplayer 1 contra 1. O servidor (worker/index.js, em /ws) só apresenta os dois navegadores; depois tudo vai direto, por dois canais WebRTC:
+   "rapido" (estado do avião, sem ordem nem reenvio) e "certo" (acontecimentos, em ordem). Cada jogador simula o próprio avião e decide os danos
+   que sofre; quem criou a sala (anfitrião) conta os pontos. Tudo que chega passa por valida() antes de ser usado. */
+const DCOD=/^[A-HJ-NP-Z2-9]{6}$/;
+let agora=()=>performance.now()/1000;
+const D={on:false,fase:'fora',papel:null,vida:0,placar:{anfitriao:0,convidado:0},rival:null,arcSalvo:null,rtt:0,rvida:0,nTx:0,nRx:0,desvio:Infinity,envT:0,ultimo:0,buf:[],menu:false,t:0,tiroTx:0,tiroRx:0,balaT:0,flQ:0,flT:0,vencedor:null,why:'',quero:false,quer:false,foi:false};   // fases: fora, conectando, contagem, voo, caido, fim
+const dNum=(v,l)=>typeof v==='number'&&isFinite(v)&&Math.abs(v)<=l, dVet=(a,n,l)=>Array.isArray(a)&&a.length===n&&a.every(v=>dNum(v,l)), dInt=v=>Number.isInteger(v)&&v>=0&&v<1e9;
+const dUni=a=>dVet(a,a&&a.length,1.01)&&Math.abs(Math.hypot(...a)-1)<.01, dQ=a=>dVet(a,4,1.01)&&dUni(a), dLado=v=>v==='anfitriao'||v==='convidado';
+const DMSG={
+  ola:m=>dInt(m.v)&&typeof m.arc==='boolean', inicio:m=>typeof m.arc==='boolean', ping:m=>dNum(m.n,1e12), pong:m=>dNum(m.n,1e12), tchau:()=>true
+};
+DMSG.e=m=>dInt(m.n)&&dInt(m.vida)&&dNum(m.tm,1e9)&&dVet(m.p,3,60000)&&dQ(m.q)&&dVet(m.v,3,3000)&&dNum(m.eng,1.01)&&dNum(m.gt,1.01)&&dNum(m.hp,1000)&&(m.f===0||m.f===1);
+Object.assign(DMSG,{ pronto:m=>typeof m.v==='boolean', queda:m=>dInt(m.vida), volta:m=>dInt(m.vida)&&dVet(m.p,3,60000)&&dQ(m.q), ausente:()=>true, revanche:()=>true,
+  placar:m=>dInt(m.anfitriao)&&dInt(m.convidado)&&(m.fim===null||dLado(m.fim)), bala:m=>dInt(m.vida), flare:()=>true, missil:m=>dInt(m.id)&&(m.r==='acerto'||m.r==='despiste'),
+  tiro:m=>dInt(m.id)&&dInt(m.vida)&&(m.w==='ir'||m.w==='rd')&&dVet(m.p,3,60000)&&dVet(m.d,3,1.01)&&dUni(m.d)&&dVet(m.v,3,3000)&&dNum(m.spd,3000)&&dNum(m.drop,1)&&typeof m.trava==='boolean' });
+const valida=m=>!!m&&typeof m==='object'&&Object.prototype.hasOwnProperty.call(DMSG,m.t)&&!!DMSG[m.t](m);
+const NET={versao:1,limite:20000,ws:null,pc:null,rap:null,cer:null,id:0,rel:0,png:0,ligado:false,
+  conectar(codigo){                                    // sem código = cria a sala
+    this.fechar(); const id=++this.id, vale=()=>this.id===id; D.fase='conectando'; D.papel=null; D.rtt=0;
+    const falha=t=>{ if(vale()) duelErro(t); }, fora='Servidor do multiplayer fora do ar.'; let pc=null, fila=[], ordem=Promise.resolve(), ola=false; D.pronto=D.elePronto=D.chegou=false;
+    let ws; try{ ws=this.ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?'+(codigo?'sala='+codigo:'criar=1')); }catch(e){ falha(fora); return; }
+    const bloqueou='A rede de um dos jogadores bloqueou a conexão direta.', manda=o=>{ if(ws.readyState===1) ws.send(JSON.stringify(o)); };
+    this.rel=setTimeout(()=>falha(fora),10000);
+    ws.onclose=()=>{ if(vale()&&this.ws===ws&&!this.ligado) falha(pc?'O adversário saiu.':fora); };
+    const ligou=()=>{ if(!vale()||this.ligado||this.rap.readyState!=='open'||this.cer.readyState!=='open') return; this.ligado=true; clearTimeout(this.rel);
+      this.certo({t:'ola',v:this.versao,arc:ARC}); this.png=setInterval(()=>this.certo({t:'ping',n:performance.now()}),1000); if(ola) oi(ola); };
+    const oi=m=>{                                      // o servidor só é dispensado depois que o outro lado também abriu os canais
+      ola=m; if(!this.ligado) return; this.ws=null; ws.close();
+      if(m.v!==this.versao){ falha('Versões diferentes do jogo: recarreguem a página.'); return; }
+      D.chegou=true; duelPronto(); };
+    const chega=e=>{ if(!vale()) return; let m; try{ m=JSON.parse(e.data); }catch(x){ return; } if(!valida(m)) return;
+      if(m.t==='ola'){ if(!ola) oi(m); } else if(m.t==='ping') this.certo({t:'pong',n:m.n}); else if(m.t==='pong') D.rtt=Math.max(0,performance.now()-m.n); else duelMsg(m); };
+    const par=async m=>{
+      D.papel=m.papel; clearTimeout(this.rel); const semRota=()=>{ manda({t:'bloqueou'}); falha(bloqueou); }; this.rel=setTimeout(semRota,this.limite);   // avisa o outro antes de fechar: sem isso ele veria "o adversário saiu"
+      pc=this.pc=new RTCPeerConnection({iceServers:m.ice});
+      this.rap=pc.createDataChannel('rapido',{negotiated:true,id:0,ordered:false,maxRetransmits:0}); this.cer=pc.createDataChannel('certo',{negotiated:true,id:1});
+      for(const c of [this.rap,this.cer]){ c.onopen=ligou; c.onmessage=chega; }
+      this.cer.onclose=()=>{ if(vale()) duelCaiu(); };
+      pc.onicecandidate=e=>{ if(e.candidate) manda({t:'ice',c:e.candidate.toJSON()}); };
+      pc.onconnectionstatechange=()=>{ if(pc.connectionState==='failed'){ if(this.ligado) duelCaiu(); else semRota(); } };
+      if(D.papel==='anfitriao'){ await pc.setLocalDescription(await pc.createOffer()); manda({t:'oferta',sdp:pc.localDescription.sdp}); } };
+    const remota=async d=>{ await pc.setRemoteDescription(d); for(const c of fila) await pc.addIceCandidate(c); fila=null; };
+    const trata=async m=>{
+      if(m.t==='sala'){ clearTimeout(this.rel); if(DCOD.test(m.codigo)) duelEspera(m.codigo); }
+      else if(m.t==='erro') falha(m.c==='cheia'?'Esta sala já está cheia.':'Sala não encontrada ou expirada.');
+      else if(m.t==='bloqueou') falha(bloqueou);
+      else if(m.t==='saiu'){ if(!this.ligado) falha('O adversário saiu.'); }
+      else if(m.t==='par') await par(m);
+      else if(!pc) return;
+      else if(m.t==='ice'){ if(fila) fila.push(m.c); else await pc.addIceCandidate(m.c); }
+      else if(m.t==='resposta') await remota({type:'answer',sdp:m.sdp});
+      else if(m.t==='oferta'){ await remota({type:'offer',sdp:m.sdp}); await pc.setLocalDescription(await pc.createAnswer()); manda({t:'resposta',sdp:pc.localDescription.sdp}); } };
+    ws.onmessage=e=>{ ordem=ordem.then(()=>vale()&&trata(JSON.parse(e.data))).catch(x=>console.warn('sinalização',x)); };
+  },
+  envia(c,m){ if(c&&c.readyState==='open') try{ c.send(JSON.stringify(m)); }catch(e){} },
+  rapido(m){ this.envia(this.rap,m); }, certo(m){ this.envia(this.cer,m); },
+  fechar(){                                            // o canal fecha um instante depois, para a última mensagem sair
+    this.id++; clearTimeout(this.rel); clearInterval(this.png); const ws=this.ws, pc=this.pc; this.ws=this.pc=this.rap=this.cer=null; this.ligado=false;
+    if(ws) ws.close(); if(pc) setTimeout(()=>pc.close(),200); }
+};
+const duelLink=c=>location.origin+location.pathname+'?sala='+c, duelBtn=(a,t,g)=>'<button class="go'+(g?' ghost':'')+'" data-duel="'+a+'">'+t+'</button>';
+function duelMenu(){ state='brief'; show('<div class="sub">MULTIPLAYER</div><h2>Duelo 1 contra 1</h2><p>Crie uma sala e mande o link para o adversário. Quem fizer 5 pontos primeiro vence: toda queda, inclusive bater no terreno, vale ponto para o outro.</p>'+
+  duelBtn('criar','CRIAR SALA')+'<p style="margin:16px 0 6px">Recebeu um código?</p><input id="duCod" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Código da sala" placeholder="CÓDIGO">'+duelBtn('codigo','ENTRAR NA SALA',true)+duelBtn('sair','MENU',true)); }
+function duelEspera(c){ show('<div class="sub">MULTIPLAYER</div><h2>Aguardando adversário</h2><p>Mande este link:</p><p id="duLink">'+duelLink(c)+'</p>'+duelBtn('copiar','COPIAR LINK')+'<p>Ou o código: <b id="duCodigo">'+c+'</b></p><p style="opacity:.7">A sala expira em 10 minutos.</p>'+duelBtn('sair','CANCELAR',true)); }
+function duelConvite(c){ state='brief'; D.codigo=c; show('<div class="sub">MULTIPLAYER · SALA '+c+'</div><h2>Você foi chamado para um duelo</h2><p>Canhão, 2 VESPA, 6 LANÇA e flares. Vence quem fizer 5 pontos primeiro.</p>'+duelBtn('entrar','ENTRAR NO DUELO')+duelBtn('sair','MENU',true)); }
+function duelTela(titulo,texto,botoes){ state='brief'; show('<div class="sub">MULTIPLAYER</div><h2>'+titulo+'</h2><p>'+texto+'</p>'+(botoes||'')+duelBtn('sair','MENU',true)); }   // só recebe textos do próprio jogo
+function duelLimpa(){ NET.fechar(); document.title=TITULO; D.chegou=D.pronto=D.elePronto=false; if(D.on){ clearWorld(); lastWeapon=null; tgt=null; } if(D.arcSalvo!==null){ ARC=D.arcSalvo; D.arcSalvo=null; } D.on=false; D.menu=false; D.rival=null; D.vida=D.rvida=D.nTx=D.nRx=D.tiroTx=D.tiroRx=D.flQ=0; D.placar={anfitriao:0,convidado:0}; D.fase='fora'; D.papel=null; if(location.search) history.replaceState(null,'',location.pathname); }
+function duelErro(texto){ duelLimpa(); duelTela('Duelo interrompido',texto,duelBtn('menu','TENTAR DE NOVO')); }
+function duelSair(){ NET.certo({t:'tchau'}); duelLimpa(); menu(); }
+function duelCaiu(){ if(D.on&&D.fase==='fim'){ D.foi=true; NET.fechar(); if(state==='end') duelFim(); return; } duelErro('O adversário saiu.'); }
+function duelEntra(c){ initAudio(); c=String(c).trim().toUpperCase(); if(!DCOD.test(c)){ duelErro('Sala não encontrada ou expirada.'); return; }
+  duelTela('Conectando…','Procurando o adversário.'); NET.conectar(c); history.replaceState(null,'',location.pathname); }
+function duelBotao(a){
+  if(a==='menu') duelMenu(); else if(a==='criar'){ initAudio(); duelTela('Criando sala…','Falando com o servidor.'); NET.conectar(null); }
+  else if(a==='entrar') duelEntra(D.codigo); else if(a==='codigo') duelEntra($('duCod').value); else if(a==='sair') duelSair(); else if(a==='cont') duelPausa(false);
+  else if(a==='revanche'){ D.quero=true; NET.certo({t:'revanche'}); duelRevanche(); }
+  else if(a==='copiar'){ const b=card.querySelector('[data-duel=copiar]'); Promise.resolve().then(()=>navigator.clipboard.writeText($('duLink').textContent)).then(()=>{ b.textContent='LINK COPIADO'; },()=>{ b.textContent='COPIE O LINK ACIMA'; }); }
+}
+// Quem criou a sala costuma estar em outra aba, mandando o link: a partida só começa com os dois olhando para o jogo.
+const TITULO=document.title;
+function duelPronto(){                                  // cada um avisa sempre que a página aparece ou some
+  if(!D.chegou) return; const v=document.visibilityState==='visible';
+  if(v!==D.pronto){ D.pronto=v; NET.certo({t:'pronto',v}); }
+  if(D.on){ if(D.fase==='fim') duelRevanche(); return; }
+  if(v) document.title=TITULO; else if(document.title===TITULO){ document.title='● Adversário chegou · '+TITULO; beep(880,.25,.08); }
+  if(!v||!D.elePronto) duelTela('Adversário conectado','A partida começa quando os dois estiverem na página do jogo.');
+  else if(D.papel==='anfitriao'){ NET.certo({t:'inicio',arc:ARC}); duelComeca(ARC); }
+}
+document.addEventListener('visibilitychange',duelPronto);
+addEventListener('pagehide',()=>{ if(NET.pc) duelSair(); });
+function duelMsg(m){
+  if(m.t==='pronto'){ D.elePronto=m.v; duelPronto(); return; }
+  if(m.t==='inicio'){ if(D.papel==='convidado'&&(!D.on||D.fase==='fim')) duelComeca(m.arc); }
+  else if(m.t==='tchau') duelCaiu();
+  else if(!D.on) return;
+  else if(m.t==='e') rivalChega(m);
+  else if(m.t==='queda') rivalCaiu(m); else if(m.t==='volta') rivalVolta(m);
+  else if(m.t==='placar'){ if(D.papel==='convidado'&&D.fase!=='fim'){ D.placar.anfitriao=m.anfitriao; D.placar.convidado=m.convidado; if(m.fim) duelAcaba(m.fim,D.placar[m.fim]<D_META?(m.fim===D.papel?'O adversário ficou sem sinal.':'Você ficou sem sinal.'):''); } }
+  else if(m.t==='ausente'){ if(D.papel==='anfitriao') duelAusente('convidado'); }
+  else if(m.t==='revanche'){ D.quer=true; duelRevanche(); }
+  else if(m.t==='bala'){ if(m.vida===D.vida) damage(P,12); }
+  else if(m.t==='tiro') duelTiro(m); else if(m.t==='missil') duelMissil(m); else if(m.t==='flare'){ D.flQ=4; D.flT=0; }
+}
+// PARTIDA: os dois começam no ar, frente a frente, a 18 km. Nada pausa: o avião segue voando com o menu ou a ajuda abertos.
+const D_ALT=3500, D_DIST=18000, D_CONTA=3;
+const curM=()=>D.on?D.mis:MISSIONS[mIndex];
+D.mis={name:'Duelo',type:'Multiplayer',goals:[],status:()=>duelStatus(),check:()=>null};
+function duelStatus(){
+  const eu=D.papel||'anfitriao', el=eu==='anfitriao'?'convidado':'anfitriao', mudo=D.fase!=='contagem'&&agora()-D.ultimo>3;
+  return 'Você '+D.placar[eu]+' × '+D.placar[el]+' Adversário · '+(mudo?'adversário sem sinal':Math.round(D.rtt)+' ms');
+}
+// ADVERSÁRIO: um item de ents movido pelos estados que chegam. É mostrado 100 ms no passado, entre dois estados conhecidos;
+// se faltarem dados, segue reto por no máximo 250 ms e para.
+const D_ATRASO=.1, D_EXTRA=.25, dFlp={value:0};
+function clonaCaca(){                                    // Object3D.clone copia userData por JSON, e aqui ele guarda malhas: esvazia, clona e refaz as ligações
+  const o=[], c=[]; P.mesh.traverse(n=>o.push(n)); const ud=o.map(n=>n.userData); for(const n of o) n.userData={};
+  let m; try{ m=P.mesh.clone(true); }finally{ o.forEach((n,i)=>{ n.userData=ud[i]; }); }
+  m.traverse(n=>c.push(n)); const de=new Map(o.map((n,i)=>[n,c[i]])), u=P.mesh.userData, dob=h=>Object.assign({},h,{pv:de.get(h.pv)});
+  m.userData.flames=u.flames.map(f=>{ const g=de.get(f); if(f.userData.gl){ g.userData.gl=de.get(f.userData.gl); g.userData.gl.material=f.userData.gl.material.clone(); }
+    g.traverse(n=>{ if(n.material&&n.material.uniforms){ const i=n.material.uniforms.inner.value; n.material=n.material.clone(); n.material.uniforms={time:FLT,pw:dFlp,inner:{value:i}}; } }); return g; });
+  m.userData.gear=de.get(u.gear); if(u.gearRig) m.userData.gearRig={legs:u.gearRig.legs.map(dob),doors:u.gearRig.doors.map(dob)};
+  for(const n in u.surf||{}) de.get(u.surf[n].pv).quaternion.copy(u.surf[n].base);                          // superfícies de comando em neutro
+  m.visible=true; return m;
+}
+function rivalModelo(){
+  const e=D.rival, m=clonaCaca(); m.position.copy(e.pos); m.quaternion.copy(e.mesh.quaternion); scene.remove(e.mesh); if(e.alive) scene.add(m); e.mesh=m; e.pos=m.position; gearPose(m,e.gearT);
+}
+function rivalNasce(x,z,yaw){
+  const e=D.rival=spawn({kind:'rival',name:'Adversário',air:true,team:1,r:22,hp:100,mesh:clonaCaca(),dir:new V3(),eng:.7,gearT:1,atira:false,vida:D.rvida});
+  rivalPoe([x,Math.max(D_ALT,ground(x,z)+1200),z],[0,Math.sin(yaw/2),0,Math.cos(yaw/2)]);
+}
+function rivalPoe(p,q){ const e=D.rival; e.pos.fromArray(p); e.mesh.quaternion.fromArray(q).normalize(); e.dir.set(0,0,-1).applyQuaternion(e.mesh.quaternion); e.vel.copy(e.dir).multiplyScalar(260); e.gearT=1; e.atira=false; e.hp=100; gearPose(e.mesh,1); D.buf=[]; D.ultimo=agora(); }
+function rivalChega(m){
+  const e=D.rival; if(!e||m.vida!==e.vida||m.n<=D.nRx) return; D.nRx=m.n; D.ultimo=agora();
+  D.desvio=Math.min(D.desvio+.0005,agora()-m.tm); D.buf.push(m); while(D.buf.length>2&&m.tm-D.buf[0].tm>1) D.buf.shift(); e.hp=Math.max(1,m.hp);   // quem declara a queda é o próprio adversário
+}
+const _rq=new Q();
+function rivalMostra(t){
+  const e=D.rival, b=D.buf; if(!e||!e.alive||!b.length) return; let i=b.length-1; while(i>0&&b[i].tm>t) i--;
+  const a=b[i], c=b[i+1];
+  if(c&&t>=a.tm){ const k=(t-a.tm)/Math.max(1e-6,c.tm-a.tm); e.pos.fromArray(a.p).lerp(_v.fromArray(c.p),k); e.vel.fromArray(a.v).lerp(_v.fromArray(c.v),k); e.mesh.quaternion.fromArray(a.q).slerp(_rq.fromArray(c.q),k); }
+  else{ e.vel.fromArray(a.v); e.pos.fromArray(a.p).addScaledVector(e.vel,clamp(t-a.tm,0,D_EXTRA)); e.mesh.quaternion.fromArray(a.q); }
+  e.dir.set(0,0,-1).applyQuaternion(e.mesh.quaternion); e.eng=a.eng; e.gearT=a.gt; e.atira=a.f===1&&agora()-D.ultimo<.5;
+  dFlp.value=sstep(.88,1,e.eng); flamePose(e.mesh,dFlp.value); gearPose(e.mesh,e.gearT);
+}
+const D3=v=>[+v.x.toFixed(2),+v.y.toFixed(2),+v.z.toFixed(2)];
+function duelEstado(dt){                                 // 30 vezes por segundo, sem reenvio
+  D.envT+=dt; if(D.envT<1/30-.002) return; D.envT=Math.min(D.envT-1/30,1/30); const q=P.q;
+  NET.rapido({t:'e',n:++D.nTx,vida:D.vida,tm:+agora().toFixed(4),p:D3(P.pos),q:[q.x,q.y,q.z,q.w].map(v=>+v.toFixed(5)),v:D3(P.vel),eng:+P.eng.toFixed(3),gt:+P.gearT.toFixed(3),hp:Math.max(0,P.hp),f:P.alive&&K.fire&&WEAP[wIdx].id==='gun'&&ammo[0]>0?1:0});
+}
+function duelComeca(arc){                               // vale para a primeira partida e para a revanche; o modo de voo é o do anfitrião, sem mexer na preferência salva
+  if(D.arcSalvo===null) D.arcSalvo=ARC; ARC=arc;
+  gseed=1+Math.floor(Math.random()*2e9); D.quadro=agora(); D.avisou=false;
+  D.on=true; D.fase='contagem'; D.t=D_CONTA; D.placar={anfitriao:0,convidado:0}; D.quero=D.quer=D.foi=false; D.flQ=0; D.menu=false; REC=null; REP.on=false; repUI(false); clearWorld();
+  M={}; mTime=0; endRes=null; endT=0; msgs=[]; stats={shots:0,kills:0};
+  M.base=addGround('base',0,12500,{team:0,hp:9999,name:'Porto Âmbar'}); P.rwy=M.base.pos.y+2;
+  const an=D.papel==='anfitriao'; D.vida++; D.rvida++; D.desvio=Infinity; D.envT=0; D.buf=[];
+  duelPoe(0,an?D_DIST/2:-D_DIST/2,an?0:Math.PI); rivalNasce(0,an?-D_DIST/2:D_DIST/2,an?Math.PI:0); nextTarget();
+  state='play'; paused=false; $('panel').style.display='none'; $('touch').style.display=isTouch?'block':'none';
+  say('DUELO · vence quem fizer 5 pontos');
+}
+function duelPoe(x,z,yaw){                              // avião inteiro e armado, já voando
+  resetPlayer(LD_PRE[0].l); flareQ=0;
+  P.pos.set(x,Math.max(D_ALT,ground(x,z)+1200),z); P.q.setFromAxisAngle(AY,yaw); P.speed=260; P.thr=P.eng=.7;
+  P.onGround=false; P.airT=10; P.hdg=yaw; P.rot=0; P.gear=false; P.gearT=1; P.stall=0; gearPose(P.mesh,1);
+  fwd.set(0,0,-1).applyQuaternion(P.q); up.set(0,1,0).applyQuaternion(P.q); right.set(1,0,0).applyQuaternion(P.q);
+  P.vel.copy(fwd).multiplyScalar(P.speed); prevF.copy(fwd); camF.copy(fwd); camU.copy(up);
+}
+function duelLocal(rx,rz){                              // lugar de volta: a 16 km do rival, na direção que fica mais dentro do mapa, de frente para ele
+  let b=null; for(let k=0;k<16;k++){ const a=k*Math.PI/8, x=rx+Math.sin(a)*16000, z=rz+Math.cos(a)*16000, m=Math.max(Math.abs(x),Math.abs(z)); if(!b||m<b.m) b={x,z,yaw:a,m}; }
+  return {x:b.x,z:b.z,yaw:b.yaw};
+}
+// COMBATE: quem atira confere o canhão; quem é alvo voa o míssil de verdade, e por isso o alarme e os flares respondem na hora.
+// Toda mensagem de dano leva o número da vida do alvo: tiro dado antes de uma queda não vale depois da volta.
+function duelTiro(m){
+  if(m.id<=D.tiroRx) return; D.tiroRx=m.id; const w=WEAP.find(x=>x.id===m.w), alvo=m.trava&&m.vida===D.vida&&P.alive?P:null;
+  const x=launch(D.rival,alvo,w,_v2.fromArray(m.d),'en'); x.pos.fromArray(m.p); x.drop=m.drop; x.spd=m.spd; x.vel=new V3().fromArray(m.v); x.duel='real'; x.did=m.id;
+  x.mesh.scale.setScalar(.7); x.glow=x.mesh.children[x.mesh.children.length-1]; x.glow.visible=false; orient(x.mesh,x.dir);
+  if(alvo) say('ALERTA: míssil no ar!',true);
+}
+function duelMissil(m){
+  const x=missiles.find(k=>k.duel==='eco'&&k.did===m.id);
+  if(m.r==='despiste'){ if(x) x.target=null; say('Míssil despistado',true); }
+  else{ if(x&&x.alive){ x.alive=false; scene.remove(x.mesh); } boom(D.rival.pos,25); say('ACERTO'); }
+}
+function rivalTiros(dt){                                // traçantes e flares do adversário, só imagem
+  const e=D.rival; if(!e.alive) return; D.balaT-=dt;
+  if(e.atira&&D.balaT<=0){ D.balaT=.055; const q=e.mesh.quaternion; tracer(new V3(1.5,.85,-2).applyQuaternion(q).add(e.pos),q,e.dir,e.vel.length(),true); }
+  if(D.flQ>0&&(D.flT-=dt)<=0){ D.flT=.13; D.flQ--; flareSpawn(1,e); flareSpawn(-1,e); }
+}
+function duelQuadro(dt){
+  if(state!=='play') return; const ag=agora(); if(ag-D.quadro>2) D.ultimo=ag; D.quadro=ag;   // página que ficou parada não pode culpar o outro pelo silêncio
+  if(D.fase==='contagem'){ const n=Math.ceil(D.t); D.t-=dt; if(Math.ceil(D.t)!==n) beep(D.t>0?660:1320,.12,.05); if(D.t<=0){ D.fase='voo'; D.ultimo=agora(); } }
+  else{ rivalMostra(agora()-D.desvio-D_ATRASO); rivalTiros(dt); simFrame(dt);
+    if(D.fase==='fim'){ D.t-=dt; if(D.t<=0) duelFim(); return; }
+    if(D.fase==='caido'){ D.t-=dt; if(D.t<=0) duelVolta(); }
+    duelEstado(dt);
+    if(agora()-D.ultimo>D_AUSENTE){                      // o convidado só avisa: quem encerra é sempre o anfitrião, para as duas telas darem o mesmo resultado
+      if(D.papel==='anfitriao') duelAusente('anfitriao'); else if(!D.avisou){ D.avisou=true; NET.certo({t:'ausente'}); } } else D.avisou=false; }
+}
+function duelPausa(v){
+  D.menu=v; $('panel').style.display=v?'flex':'none'; $('touch').style.display=!v&&isTouch?'block':'none';
+  if(v) card.innerHTML='<h2>DUELO</h2><p>O jogo continua: seu avião segue voando.</p>'+duelBtn('cont','CONTINUAR')+duelBtn('sair','SAIR DO DUELO',true);
+}
+// QUEDAS E PLACAR: cada um declara a própria queda; só o anfitrião conta, na ordem em que registra, e manda o placar pronto. Vale ponto toda queda.
+const D_META=5, D_VOLTA=5, D_AUSENTE=15, outro=q=>q==='anfitriao'?'convidado':'anfitriao';
+function duelQueda(why){
+  if(D.fase!=='voo') return; D.fase='caido'; D.t=D_VOLTA; say(why,true); NET.certo({t:'queda',vida:D.vida}); if(D.papel==='anfitriao') duelPonto('convidado');
+}
+function rivalCaiu(m){
+  const e=D.rival; if(m.vida!==e.vida||!e.alive) return; kill(e); if(D.papel==='anfitriao') duelPonto('anfitriao');
+}
+function duelPonto(q){
+  if(D.fase==='fim') return; const n=++D.placar[q], fim=n>=D_META?q:null;
+  NET.certo({t:'placar',anfitriao:D.placar.anfitriao,convidado:D.placar.convidado,fim}); if(fim) duelAcaba(fim);
+}
+function duelAusente(q){
+  if(D.fase==='fim') return; NET.certo({t:'placar',anfitriao:D.placar.anfitriao,convidado:D.placar.convidado,fim:q});
+  duelAcaba(q,q===D.papel?'O adversário ficou sem sinal.':'Você ficou sem sinal.');
+}
+function duelAcaba(q,why){ if(D.fase==='fim') return; D.fase='fim'; D.t=2.5; D.vencedor=q; D.why=why||''; D.quero=D.quer=D.foi=false; }
+function duelVolta(){                                   // longe do adversário; se ele também caiu, cada um volta ao seu ponto de largada
+  const e=D.rival, an=D.papel==='anfitriao', l=e.alive?duelLocal(e.pos.x,e.pos.z):{x:0,z:an?D_DIST/2:-D_DIST/2,yaw:an?0:Math.PI};
+  D.vida++; duelPoe(l.x,l.z,l.yaw); D.fase='voo'; NET.certo({t:'volta',vida:D.vida,p:D3(P.pos),q:P.q.toArray()}); nextTarget(); say('De volta ao combate');
+}
+function rivalVolta(m){
+  const e=D.rival; if(m.vida<=e.vida) return; D.rvida=e.vida=m.vida; if(!e.alive){ e.alive=true; scene.add(e.mesh); } rivalPoe(m.p,m.q); if(D.fase!=='fim') say('Adversário de volta ao combate',true);
+}
+function duelFim(){
+  const v=D.vencedor===D.papel, eu=D.placar[D.papel], el=D.placar[outro(D.papel)];
+  let h='<div class="sub">MULTIPLAYER</div><h2 style="color:'+(v?'var(--hud)':'var(--warn)')+'">'+(v?'DUELO VENCIDO':'DUELO PERDIDO')+'</h2><p style="font-size:30px;margin:6px 0">'+eu+' × '+el+'</p>'+(D.why?'<p>'+D.why+'</p>':'');
+  h+=D.foi?'<p>O adversário saiu.</p>':D.quero?'<p>Aguardando o adversário aceitar a revanche…</p>':(D.quer?'<p>O adversário quer revanche.</p>':'')+duelBtn('revanche','REVANCHE');
+  state='end'; show(h+duelBtn('sair','MENU',true));
+}
+function duelRevanche(){ if(D.fase==='fim'&&D.quero&&D.quer&&D.pronto&&D.elePronto&&D.papel==='anfitriao'){ NET.certo({t:'inicio',arc:ARC}); duelComeca(ARC); } else if(state==='end') duelFim(); }
+function duelHud(){                                     // avisos grandes no meio da tela
+  if(state!=='play') return; const cx=Wd/2, cy=Ht*.36, n=String(Math.max(1,Math.ceil(D.t)));
+  if(D.fase==='contagem'){ txt('DUELO',cx,cy-44*U,14,C_HUD,'center'); txt(n,cx,cy,46,C_HUD,'center'); }
+  else if(D.fase==='caido') txt('Voltando em '+n,cx,cy,22,C_WARN,'center');
+  else if(D.fase==='fim') txt(D.vencedor===D.papel?'DUELO VENCIDO':'DUELO PERDIDO',cx,cy,30,D.vencedor===D.papel?C_HUD:C_WARN,'center');
+}
+
+
 function simFrame(dt){   // um quadro da simulação (ao vivo ou refeito pelo replay)
   {
     mTime+=dt; if(hitFlash>0) hitFlash-=dt;
     if(P.alive) updatePlayer(dt);
-    const mi=MISSIONS[mIndex]; if(mi.tick&&!endRes) mi.tick(mTime);
+    const mi=curM(); if(mi.tick&&!endRes) mi.tick(mTime);
     updateEnts(dt); updateProjectiles(dt);
     if(!P.onGround&&P.airT>6) M.flew=true;
     if(!endRes){
@@ -2406,7 +2672,7 @@ function simFrame(dt){   // um quadro da simulação (ao vivo ou refeito pelo re
   }
 }
 function step(dt){
-  if(REP.on) repStep(dt); else if(state==='play'&&!paused){ recFrame(dt); simFrame(dt); }
+  if(REP.on) repStep(dt); else if(D.on) duelQuadro(dt); else if(state==='play'&&!paused){ recFrame(dt); simFrame(dt); }
   { const w=state==='play'&&flareTTI<FL_WARN&&Math.floor(mTime*10)%2===0, b=$('flareBtn'); if(b.classList.contains('warn')!==w) b.classList.toggle('warn',w); }   // botão FLARE pisca durante o alarme
   const mode=updateCamera(state==='play'&&paused&&!REP.on?0:dt);
   updateAudio(dt,mode===7?0:mode); musicTick(dt);
@@ -2415,13 +2681,15 @@ function step(dt){
   skyDome.position.copy(camera.position);
   sun.position.copy(P.pos).addScaledVector(SUN,70); sun.target.position.copy(P.pos); sun.target.updateMatrixWorld();
   if(seaMat){ seaMat.uniforms.time.value=(performance.now()/1000)%3600; seaMat.uniforms.camPos.value.copy(camera.position); }
-  if(!window.__noRender){ renderer.render(scene,camera); drawHUD(mode); if(REP.on) repHud(); }
+  if(!window.__noRender){ renderer.render(scene,camera); drawHUD(mode); if(REP.on) repHud(); if(D.on) duelHud(); }
 }
 let last=performance.now();
 function loop(now){ const dt=Math.min(.05,(now-last)/1000); last=now; step(dt); requestAnimationFrame(loop); }
 P.pos.set(0,ground(0,6000)+700,6000); menu();
+{ const c=new URLSearchParams(location.search).get('sala'); if(c!==null){ if(DCOD.test(c.toUpperCase())) duelConvite(c.toUpperCase()); else duelErro('Sala não encontrada ou expirada.'); } }   // link de convite
 if(!window.__noLoop) requestAnimationFrame(loop);
 window.__dbg={camera,renderer,scene,skyDome,SUN,seaMat,H};
+window.__duel={D,NET,duelMsg,duelBotao,duelLocal,valida,flares:()=>flares,flaresNoAr:()=>flareObjs.length,balas:()=>bullets,tti:()=>flareTTI,semente:v=>{ gseed=v; },sorte:()=>gseed,arcade:()=>ARC,pausado:()=>paused,agora:{get:()=>agora(),set:f=>{ agora=f; }}};
 window.__game={rep:{start:repStart,exit:repExit,seek:repSeek,toggle:repToggle,st:()=>REP,rec:()=>REC},BAY,bayQ:()=>bayQ.length,missiles:()=>missiles,audio:()=>A&&{wnd:A.wnd,rpm:A.rpm,ab:A.ab,dop:A.dop,g:A.g,st:AC.state,cone:A.cone,sup:A.sup,booms:A.booms||0},boom,emit,kill,step,startMission,P,state:()=>state,ents:()=>ents,action,K,set:(o)=>{ if(o.cam!==undefined) camMode=o.cam; if(o.w!==undefined) wIdx=o.w; if(o.orb){ orbA=o.orb[0]; orbP=o.orb[1]; orbD=o.orb[2]; orbAuto=false; } },info:()=>({state,mTime,hp:P.hp,tgt:tgt&&tgt.name,lockT,ammo,end:endRes,alive:ents.filter(e=>e.alive).length})};
 </script>
 </body>
