@@ -193,7 +193,7 @@ function Hraw(x,z){
   const ridge=fbmRid(qx/5600+5.2,qz/5600+3.4,OCT), spur=fbmRid(qx/1500+2.4,qz/1500+8.8,OCT-3);   // serras grandes e, por cima, contrafortes e ravinas
   let h=Math.max(60,hills+ridge*(420+1180*mt)+(spur-.4)*(260+400*mt))*c-45*(1-c);
   if(h>1150) h=1150+560*(1-Math.exp(-(h-1150)/560));                           // os cumes se achatam aos poucos, sem passar de 1.710 m
-  h*=1-.4*sstep(2600,900,Math.abs(x))*sstep(13000,15000,z);                     // serra mais baixa ao sul da pista, no caminho de quem vem pousar
+  h*=1-.4*sstep(2600,900,Math.abs(x))*sstep(13000,15000,z);                     // serra mais baixa ao sul da pista (mesmo assim, quem vem do sul tem de descer por cima dela; o caminho livre é o do norte)
   let d=Math.hypot(x-4600,z+9600); h+=(-130-h)*sstep(4300,2500,d+(gnoise(x/2600+6.1,z/2600+4.7)*1100+gnoise(x/900+3.3,z/900+6.1)*420+gnoise(x/370+8.2,z/370+1.4)*160));     // lago
   d=Math.hypot(x,z-12500); h+=(110-h)*sstep(1700,900,d);                        // vale da base aliada
   h+=(118-h)*.95*sstep(1300,450,Math.abs(x))*sstep(6600,9200,z)*(1-sstep(12300,13300,z));   // corredor de saída da pista, rumo norte
@@ -294,7 +294,7 @@ let seaMat=null;
         #endif
         diffuseColor.rgb*=mix(1.0,fine*1.25,0.45-0.35*rk)*vShade; }`)
       // DETALHE FRACTAL POR PIXEL: continua o relevo abaixo do tamanho da célula (55 m), com a mesma textura de ruído em três escalas (DET_L, em metros).
-      // Só muda a luz e a cor, não a altura: a colisão segue a malha. DET_H = altura aparente (m) do detalhe; 0 desliga. No celular não há bumpMap e isto fica de fora.
+      // Só muda a luz e a cor, não a altura: a colisão segue a malha. DET_H = altura aparente (m) do detalhe na luz. No celular não há bumpMap e isto fica de fora.
       .replace('#include <bumpmap_pars_fragment>',THREE.ShaderChunk.bumpmap_pars_fragment.replace('vec2 dHdxy_fwd()','vec2 dHdxy_orig()')+`
       #ifdef USE_BUMPMAP
         #define DET_H 64.0
