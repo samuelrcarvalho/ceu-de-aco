@@ -7,6 +7,7 @@ let html=await readFile(join(raiz,'index.html'),'utf8');
 const troca=(de,para)=>{ if(html.split(de).length!==2) throw Error('esperava achar uma vez em index.html: '+de); html=html.replace(de,()=>para); };
 troca('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js','vendor/three.min.js');
 troca('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js','vendor/GLTFLoader.js');
+const cred=html.match(/<p id="helpCr">.*?<\/p>/); if(!cred) throw Error('não achei o crédito da bomba em index.html'); troca(cred[0],'');   // o pacote não leva a bomba (gbu32/), então também não leva o crédito nem os links dele
 const ini="<script>\n'use strict';", a=html.indexOf(ini), b=html.indexOf('</script>',a);
 if(a<0||b<0||html.indexOf('<script>',a+8)>=0) throw Error('não achei o script do jogo em index.html');
 const jogo=html.slice(a+'<script>\n'.length,b); html=html.slice(0,a)+'<script src="cg-boot.js">'+html.slice(b);

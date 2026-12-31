@@ -32,7 +32,7 @@ let soma=0; for(const f of await readdir(root,{recursive:true,withFileTypes:true
   await p.key('KeyH'); await G(passo+passo); eq('ajuda aberta',(await ev()).slice(3),['stop']); await p.key('KeyH'); await G(passo);
   await G(`G.action('pause'); ${passo} G.rep.start(); for(let i=0;i<30;i++) ${passo}`); eq('replay não conta como jogo',(await ev()).slice(4),['start','stop']);
   await G(`G.rep.exit(); for(let i=0;i<100;i++) ${passo} G.action('pause'); ${passo} G.P.pos.set(26000,3000,0); G.P.onGround=false; for(let i=0;i<300;i++) ${passo}`); eq('fim da missão',[(await ev()).slice(6),await p.ev('__game.state()')],[['start','stop'],'end']);
-  eq('sem crédito nem modelo da bomba',[await p.ev(`document.querySelector('[data-menu]').click(); /War Thunder/.test(document.getElementById('card').textContent)`),await p.ev(`performance.getEntriesByType('resource').some(r=>/gbu32/.test(r.name))`)],[false,false]);
+  eq('sem crédito nem modelo da bomba',[await p.ev(`document.querySelector('[data-menu]').click(); !!document.getElementById('helpCr')||/War Thunder/.test(document.getElementById('card').textContent)`),await p.ev(`performance.getEntriesByType('resource').some(r=>/gbu32/.test(r.name))`)],[false,false]);
   ok('sem botão de tela cheia',!/fullscreen/i.test(await p.ev('document.body.innerHTML'))); eq('sem erros',p.errors,[]); await p.close(); }
 
 }
