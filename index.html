@@ -342,6 +342,12 @@ const NV_PASSOS=96;                // máximo de passos por raio: menos = mais r
 const NV_LUZ=4;                    // passos em direção ao sol, em cada ponto dentro da nuvem
 const NV_ESC=.5, NV_LINHAS=450;    // resolução da marcha: fração da tela, limitada a este número de linhas
 const NV_DENS=.011;                // quanto a nuvem cheia apaga por metro (visibilidade dentro dela: perto de 300 m)
+// TEMPESTADE: uma célula fixa no mapa, no caminho entre a base e o complexo inimigo (a rota de medição passa por baixo dela). Só visual.
+const TP_X=2400, TP_Z=-1300;       // centro
+const TP_Y0=1500, TP_Y1=7000;      // base e topo da nuvem (m); da base até o chão cai a chuva
+const TP_R=4800;                   // raio da bigorna do topo; o corpo da nuvem tem uns 75% disso
+const TP_DENS=1.7;                 // quantas vezes mais fechada que um cúmulo
+const TP_GOTAS=1600;               // riscos de chuva em volta da câmera
 const NUV=GL2?(()=>{
   // ruído 3D que se repete sem emenda: vermelho = forma dos tufos (Perlin com Worley), verde = detalhe da borda (Worley fino)
   const N=64, md=(a,n)=>((a%n)+n)%n, h3=(x,y,z,s)=>hsh(x+y*57+s*1013,z+y*131+s*331);
@@ -372,46 +378,63 @@ const NUV=GL2?(()=>{
   const quad=new THREE.PlaneGeometry(2,2), vs='void main(){ gl_Position=vec4(position.xy,0.0,1.0); }', cam=new THREE.Camera();
   const pass=m=>{ const s=new THREE.Scene(), q=new THREE.Mesh(quad,m); q.frustumCulled=false; s.add(q); return s; };
   const U={tN:{value:ntex},tC:{value:ctex},tD:{value:full.depthTexture},tR:{value:raw.texture},tL:{value:low.texture},tF:{value:full.texture},iP:{value:camera.projectionMatrixInverse},mW:{value:camera.matrixWorld},cp:{value:camera.position},
-    sunDir:{value:SUN},fullS:{value:new THREE.Vector2()},lowS:{value:new THREE.Vector2()},nf:{value:new THREE.Vector2(camera.near,camera.far)},vento:{value:0}};
+    sunDir:{value:SUN},fullS:{value:new THREE.Vector2()},lowS:{value:new THREE.Vector2()},nf:{value:new THREE.Vector2(camera.near,camera.far)},vento:{value:0},tpt:{value:0},raio:{value:new THREE.Vector4()}};   // raio: posição e força do clarão
   const depthG='uniform highp sampler2D tD; uniform vec2 nf,fullS,lowS;\n'+
     'float viewZ(ivec2 p){ float z=texelFetch(tD,p,0).r*2.0-1.0; return 2.0*nf.x*nf.y/(nf.y+nf.x-z*(nf.y-nf.x)); }\n'+
     'ivec2 lowToFull(ivec2 p){ return ivec2((vec2(p)+0.5)*fullS/lowS); }\n';   // ponto da cena que representa cada ponto do alvo menor (a mesma conta na marcha e na ampliação)
   const march=pass(new THREE.ShaderMaterial({uniforms:U,depthTest:false,depthWrite:false,vertexShader:vs,fragmentShader:`precision highp sampler3D;
-    uniform sampler3D tN; uniform sampler2D tC; uniform mat4 iP,mW; uniform vec3 cp,sunDir; uniform float vento;
+    uniform sampler3D tN; uniform sampler2D tC; uniform mat4 iP,mW; uniform vec3 cp,sunDir; uniform float vento,tpt; uniform vec4 raio;
     ${depthG}
-    const float Y0=${NV_Y0.toFixed(1)}, Y1=${NV_Y1.toFixed(1)}, SIG=${NV_DENS};
+    const float Y0=${NV_Y0.toFixed(1)}, Y1=${NV_Y1.toFixed(1)}, SIG=${NV_DENS}, TB=${TP_Y0.toFixed(1)}, TT=${TP_Y1.toFixed(1)}, TR=${TP_R.toFixed(1)}; const vec2 TC=vec2(${TP_X.toFixed(1)},${TP_Z.toFixed(1)});
     vec3 skyCol(vec3 d){ float h=max(d.y,0.0); vec3 c=mix(vec3(0.761,0.851,0.922),vec3(0.40,0.65,0.90),smoothstep(0.0,0.24,h)); c=mix(c,vec3(0.12,0.34,0.70),smoothstep(0.14,0.9,h));
       float s=max(dot(d,sunDir),0.0); return c+vec3(1.0,0.86,0.62)*pow(s,5.0)*0.22; }
-    // densidade (0 a 1) num ponto da camada; -1 = lugar sem nuvem nenhuma no mapa, dá para andar mais depressa
-    float dens(vec3 p,bool fino){
-      float h=(p.y-Y0)/(Y1-Y0); if(h<=0.0||h>=1.0) return 0.0;
-      p.x+=vento; vec2 w=texture(tC,p.xz/61000.0+0.37).rg; float c=smoothstep(0.44,0.74,w.r); if(c<=0.01) return -1.0;
+    // densidade dos cúmulos, sem o detalhe da borda; -1 = lugar sem nuvem nenhuma no mapa, dá para andar mais depressa
+    float cumulo(vec3 p,float livre){
+      float h=(p.y-Y0)/(Y1-Y0); if(h<=0.0||h>=1.0) return -1.0;
+      vec2 w=texture(tC,p.xz/61000.0+0.37).rg; float c=smoothstep(0.44,0.74,w.r)*livre; if(c<=0.01) return -1.0;
       float top=mix(0.22,1.0,c*(0.35+0.65*w.g)); if(h>top) return 0.0;
       float k=h/top, perfil=smoothstep(0.0,0.07,h)*(1.0-smoothstep(0.35,1.0,k));      // base reta, topo arredondado
-      float d=texture(tN,p*vec3(1.0,1.25,1.0)/4300.0).r*0.75+0.25; d=(d*perfil-(1.0-c*0.72))/(c*0.72); if(d<=0.0) return 0.0;
-      if(fino){ float e=texture(tN,p/870.0).g*0.65+texture(tN,p/260.0).g*0.35; d-=(1.0-e)*0.62*(1.0-d)*(1.0-d); }
-      return clamp(d*2.6,0.0,1.0); }
+      float d=texture(tN,p*vec3(1.0,1.25,1.0)/4300.0).r*0.75+0.25; return (d*perfil-(1.0-c*0.72))/(c*0.72); }
+    // densidade da tempestade: torre larga na base, mais fina no meio, com a bigorna aberta no topo
+    float torre(vec3 p){
+      float h=(p.y-TB)/(TT-TB), r=length(p.xz-TC); if(h<=0.0||h>=1.0||r>=TR) return -1.0;
+      float b=TR*(mix(0.82,0.72,smoothstep(0.0,0.45,h))+0.28*smoothstep(0.62,0.90,h)); b*=0.72+0.42*texture(tN,(p+vec3(9000.0,0.0,2000.0))/vec3(9500.0,7500.0,9500.0)).r; float c=1.0-smoothstep(b*0.45,b,r); if(c<=0.02) return -1.0;
+      float n=texture(tN,(p+vec3(vento,-tpt*6.0,0.0))/3600.0).r*0.65+0.35; return (n*smoothstep(0.0,0.05,h+n*0.03)*(1.0-smoothstep(0.86,1.0,h))-(1.0-c))/c; }
+    // densidade final num ponto; em volta da tempestade os cúmulos rareiam (0 a 1 nos cúmulos, até TP_DENS na tempestade)
+    float dens(vec3 p,bool fino){
+      vec3 q=p; q.x+=vento; float a=cumulo(q,smoothstep(TR*1.25,TR*1.6,length(p.xz-TC))), b=torre(p), d=max(a,b); if(d<=0.0) return d;
+      if(fino){ float e=texture(tN,q/870.0).g*0.65+texture(tN,q/260.0).g*0.35; d-=(1.0-e)*0.62*(1.0-d)*(1.0-d); }
+      return clamp(d*2.6,0.0,1.0)*(b>a?${TP_DENS.toFixed(2)}:1.0); }
     float hg(float c,float g){ float g2=g*g; return (1.0-g2)/pow(1.0+g2-2.0*g*c,1.5); }
     void main(){
       ivec2 px=ivec2(gl_FragCoord.xy); vec4 v=iP*vec4(gl_FragCoord.xy/lowS*2.0-1.0,0.0,1.0); v.xyz/=-v.z;     // raio com 1 m de profundidade
       vec3 rd=mat3(mW)*v.xyz; float len=length(rd); rd/=len;
-      float t0=0.0, t1=min(viewZ(lowToFull(px))*len,27000.0);
-      float iy=1.0/(abs(rd.y)<1e-5?1e-5:rd.y), a=(Y0-cp.y)*iy, b=(Y1-cp.y)*iy;
-      if(cp.y<Y0||cp.y>Y1) t0=max(min(a,b),0.0); t1=min(t1,max(a,b)); if(cp.y<Y0&&rd.y<=0.0||cp.y>Y1&&rd.y>=0.0) t1=-1.0;
+      float t1=min(viewZ(lowToFull(px))*len,27000.0), iy=1.0/(abs(rd.y)<1e-5?1e-5:rd.y);
+      // trechos do raio que interessam: a camada de cúmulos (s0 a s1) e o cilindro da tempestade com a chuva (c0 a c1); o vão entre os dois é pulado
+      float a=(Y0-cp.y)*iy, b=(Y1-cp.y)*iy, s0=max(min(a,b),0.0), s1=max(a,b), c0=1e9, c1=-1.0; if(s1<=0.0) s0=1e9;
+      vec2 oc=cp.xz-TC; float A=max(dot(rd.xz,rd.xz),1e-6), B=dot(oc,rd.xz), D=B*B-A*(dot(oc,oc)-TR*TR);
+      if(D>0.0){ D=sqrt(D); a=-cp.y*iy; b=(TT-cp.y)*iy; c0=max(max((-B-D)/A,min(a,b)),0.0); c1=min((-B+D)/A,max(a,b)); if(c1<=c0) c0=1e9; }
+      float t0=min(s0,c0), g0=s0<c0?s1:c1, g1=max(s0,c0); t1=min(t1,max(s1,c1));
       gl_FragColor=vec4(0.0,0.0,0.0,1.0); if(t1<=t0) return;
       float dit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));                  // pontilhado que troca as faixas dos passos por um grão fino
       float cs=dot(rd,sunDir), fase=0.74+0.05*hg(cs,0.72)+0.05*hg(cs,-0.25);
       vec3 L=vec3(0.0), sky=skyCol(rd); float T=1.0, t=t0, ds=max(28.0,t*0.022); t+=ds*dit;
       for(int i=0;i<${NV_PASSOS};i++){
+        if(t>g0&&t<g1) t=g1+max(28.0,g1*0.022)*dit;
         if(t>=t1||T<0.02) break;
-        ds=max(28.0,t*0.022); vec3 p=cp+rd*t; float d=dens(p,true);
+        ds=max(28.0,t*0.022); vec3 p=cp+rd*t; float d=dens(p,true), r=length(p.xz-TC), chuva=0.0;
+        if(d<=0.0&&p.y<TB+250.0&&r<TR*0.68){                                                              // cortina de chuva: véu ralo, riscado na vertical
+          chuva=(1.0-smoothstep(TR*0.35,TR*0.68,r))*(0.25+0.75*texture(tN,vec3(p.x/1500.0,p.y/9000.0+tpt*0.02,p.z/1500.0)).r); d=chuva*0.05; }
         if(d<=0.0){ t+=ds*(d<0.0?2.4:1.3); continue; }
         ds*=0.75;
         float tau=0.0, s=45.0, q=0.0;                                                                     // sombra: quanta nuvem há entre este ponto e o sol
-        for(int j=0;j<${NV_LUZ};j++){ tau+=max(dens(p+sunDir*(q+s*0.5),false),0.0)*s; q+=s; s*=2.0; }
+        if(chuva<=0.0) for(int j=0;j<${NV_LUZ};j++){ tau+=max(dens(p+sunDir*(q+s*0.5),false),0.0)*s; q+=s; s*=2.0; }
         tau*=SIG*0.5; float h=(p.y-Y0)/(Y1-Y0);
         float luz=0.6*exp(-tau)+0.4*exp(-tau*0.2);                                                      // o segundo termo imita a luz que já ricocheteou várias vezes dentro da nuvem
-        vec3 c=vec3(1.0,0.94,0.85)*luz*fase*0.92+mix(vec3(0.36,0.42,0.50),vec3(0.44,0.51,0.60),smoothstep(0.0,0.6,h));
+        float e=1.0-smoothstep(TR*0.72,TR,r), k=clamp((p.y-TB)/(TT-TB),0.0,1.0);                            // e: quanto o ponto é da tempestade (base quase preta, topo claro)
+        vec3 c=vec3(1.0,0.94,0.85)*luz*fase*0.92*mix(1.0,chuva>0.0?0.06:mix(0.22,1.0,smoothstep(0.1,0.7,k)),e)
+          +mix(mix(vec3(0.36,0.42,0.50),vec3(0.44,0.51,0.60),smoothstep(0.0,0.6,h)),mix(vec3(0.155,0.19,0.25),vec3(0.44,0.51,0.60),smoothstep(0.1,0.95,k))*(chuva>0.0?1.0+0.6*chuva:0.62+0.75*texture(tN,p/2100.0).g),e);
+        if(raio.w>0.0){ vec3 o=p-raio.xyz; c+=vec3(0.80,0.88,1.0)*raio.w*exp(-dot(o,o)/4.5e6); }            // clarão: ilumina a nuvem por dentro, em volta do raio
         c=mix(c,sky,smoothstep(3500.0,25000.0,t));                                                         // névoa de distância: a nuvem se dissolve na cor do céu
         float tr=exp(-d*SIG*min(ds,t1-t+ds*0.5)*(1.0-smoothstep(19000.0,26500.0,t)));
         L+=T*(1.0-tr)*c; T*=tr; t+=ds; }
@@ -439,12 +462,33 @@ const NUV=GL2?(()=>{
   const out=pass(new THREE.ShaderMaterial({uniforms:U,depthTest:false,depthWrite:false,vertexShader:vs,fragmentShader:'uniform sampler2D tF; void main(){ gl_FragColor=vec4(texelFetch(tF,ivec2(gl_FragCoord.xy),0).rgb,1.0); }'}));
   scene.traverse(o=>{ if(o.isLight) o.layers.enable(1); });                    // mesmas luzes nas duas passadas, para os materiais não serem refeitos a cada quadro
   renderer.info.autoReset=false;                                               // os números de desenho somam todas as passadas do quadro
+  // chuva em volta da câmera: riscos presos ao mundo, numa caixa que se repete; esticam no sentido da velocidade da câmera
+  const gp=new Float32Array(TP_GOTAS*6), ge=new Float32Array(TP_GOTAS*2); for(let i=0;i<TP_GOTAS;i++){ for(let c=0;c<3;c++) gp[i*6+c]=gp[i*6+3+c]=hsh(i,c+301); ge[i*2+1]=1; }
+  const gg=new THREE.BufferGeometry(); gg.setAttribute('position',new THREE.BufferAttribute(gp,3)); gg.setAttribute('e',new THREE.BufferAttribute(ge,1));
+  const gotas=new THREE.LineSegments(gg,new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{queda:{value:0},forca:{value:0},vc:{value:new THREE.Vector3()}},
+    vertexShader:`attribute float e; uniform float queda; uniform vec3 vc; varying float vA;
+      void main(){ vec3 p=mod(position*90.0-vec3(0.0,queda,0.0)-cameraPosition,90.0)-45.0; vA=(1.0-smoothstep(25.0,45.0,length(p)))*(1.0-0.6*e);
+        p+=(vec3(0.0,-30.0,0.0)-vc)*0.016*e; gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+p,1.0); }`,
+    fragmentShader:'uniform float forca; varying float vA; void main(){ gl_FragColor=vec4(0.74,0.80,0.88,vA*forca); }'}));
+  gotas.frustumCulled=false; gotas.visible=false; gotas.userData.nvPos=camera.position; scene.add(gotas);
+  const ant=new THREE.Vector3(), solI=sun.intensity; let antT=0;
+  // clarões, chuva e luz do sol debaixo da nuvem: tudo sai do tempo da missão e da posição da câmera, sem sorteio (o replay repete)
+  const tempestade=()=>{
+    const c=camera.position, w=Math.floor(mTime/2.6), age=mTime-w*2.6-hsh(w,17)*1.6, r=Math.hypot(c.x-TP_X,c.z-TP_Z)/TP_R; let f=0;
+    if(age>0&&hsh(w,911)<.7) f=Math.exp(-age*9)+(age>.17?.8*Math.exp(-(age-.17)*7):0);                         // clarão duplo, no máximo um a cada 2,6 s
+    const an=hsh(w,53)*6.28, d=(.25+hsh(w,71)*.35)*TP_R; U.raio.value.set(TP_X+Math.cos(an)*d,TP_Y0+300+hsh(w,97)*3200,TP_Z+Math.sin(an)*d,f<.02?0:f*1.1); U.tpt.value=mTime;
+    const den=(1-sstep(.4,.75,r))*(1-sstep(TP_Y1-2500,TP_Y1-500,c.y)), ch=(1-sstep(.42,.68,r))*(1-sstep(TP_Y0+1500,TP_Y0+3000,c.y));
+    sun.intensity=solI*(1-.7*den)+f*.5*den;
+    const dt=mTime-antT; if(dt!==0){ const v=gotas.material.uniforms.vc.value.subVectors(c,ant).divideScalar(dt); if(dt<0||v.length()>1200) v.set(0,0,0); ant.copy(c); antT=mTime; }
+    gotas.visible=ch>.01; gotas.material.uniforms.forca.value=ch*.5; gotas.material.uniforms.queda.value=(mTime*30)%90; };
   // há nuvem no caminho entre a câmera e um ponto? Conta aproximada, só com o mapa de cobertura (as mesmas contas de dens(), sem o ruído)
-  const tapa=(a,b)=>{ for(let k=1;k<10;k++){ const t=k/10, h=(a.y+(b.y-a.y)*t-NV_Y0)/(NV_Y1-NV_Y0); if(h<=0||h>=1) continue;
-      const u=(a.x+(b.x-a.x)*t+U.vento.value)/61000+.37, v=(a.z+(b.z-a.z)*t)/61000+.37, i=(Math.floor((v-Math.floor(v))*W)*W+Math.floor((u-Math.floor(u))*W))*4, c=sstep(.44,.74,cd[i]/255);
+  const tapa=(a,b)=>{ for(let k=1;k<10;k++){ const t=k/10, y=a.y+(b.y-a.y)*t, h=(y-NV_Y0)/(NV_Y1-NV_Y0);
+      if(y>TP_Y0&&y<TP_Y1&&Math.hypot(a.x+(b.x-a.x)*t-TP_X,a.z+(b.z-a.z)*t-TP_Z)<TP_R*(y>TP_Y0+(TP_Y1-TP_Y0)*.8?.8:.5)) return true;
+      if(h<=0||h>=1) continue;
+      const u=(a.x+(b.x-a.x)*t+U.vento.value)/61000+.37, v=(a.z+(b.z-a.z)*t)/61000+.37, i=(Math.floor((v-Math.floor(v))*W)*W+Math.floor((u-Math.floor(u))*W))*4, c=sstep(.44,.74,cd[i]/255)*sstep(TP_R*1.25,TP_R*1.6,Math.hypot(a.x+(b.x-a.x)*t-TP_X,a.z+(b.z-a.z)*t-TP_Z));
       if(c>.3&&h<.22+.78*c*(.35+.65*cd[i+1]/255)) return true; }
     return false; };
-  return {tapa,U,full,raw,low,march,blur,out,cam,v:new THREE.Vector3()};
+  return {tempestade,tapa,U,full,raw,low,march,blur,out,cam,v:new THREE.Vector3()};
 })():null;
 function nvResize(){
   if(!NUV) return; const s=renderer.getDrawingBufferSize(NUV.U.fullS.value), k=Math.min(NV_ESC,NV_LINHAS/s.y);
@@ -453,12 +497,12 @@ function nvResize(){
 function nvRender(){
   if(!NUV){ renderer.render(scene,camera); return; }
   renderer.info.reset(); NUV.U.vento.value=mTime*9;                            // vento pelo tempo da missão: o replay mostra as mesmas nuvens
-  scene.updateMatrixWorld(); const y=camera.position.y;
+  NUV.tempestade(); scene.updateMatrixWorld(); const y=camera.position.y;
   // efeitos sem profundidade: camada 1 (por cima da nuvem) se estão perto ou se não há nuvem entre eles e a câmera; senão camada 0 (a nuvem cobre).
-  // Os cirros, vistos de baixo, ficam sempre atrás dos cúmulos
+  // Os cirros (acima de 9.000 m), vistos de baixo, ficam sempre atrás das nuvens
   scene.traverseVisible(o=>{ const m=o.material; if(!m||!m.transparent||m.depthWrite||o.renderOrder===-20) return;
     const p=o.userData.nvPos||NUV.v.setFromMatrixPosition(o.matrixWorld);
-    o.layers.set((y<NV_Y0&&p.y<NV_Y0)||(y>NV_Y1&&p.y>NV_Y1)||p.distanceToSquared(camera.position)<250000||(p.y<NV_Y1&&!NUV.tapa(camera.position,p))?1:0); });
+    o.layers.set(p.distanceToSquared(camera.position)<250000||(p.y>9000?y>p.y:!NUV.tapa(camera.position,p))?1:0); });
   scene.autoUpdate=false;
   renderer.setRenderTarget(NUV.full); renderer.render(scene,camera);
   renderer.setRenderTarget(NUV.raw); renderer.render(NUV.march,NUV.cam);
