@@ -29,6 +29,7 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 
 - Nesta versão: o jogo sempre abre com música em 10% e sons em 50% (`MUSV`, `SFXV`; não ficam salvos), só existe o voo arcade (`ARC` fixo em true) e a telemetria saiu das Configurações (`DEV` só pelo console).
 - Altura dos cânions: `HK` (antes de `Hraw()`) multiplica planalto, serras e patamares; leitos de rio, lago, base e vales não mudam. Limites de mata, neve e rocha clara usam `HK`.
+- Rocha dos paredões (shader em `buildWorld()`, `tm.onBeforeCompile`): as camadas seguem a altura entortada por ondas calculadas (`wa`, `wb`, `wc`), com manchas de rocha maciça (`ms`) e sulcos verticais (`gul`). Não acrescentar leitura de textura ali: pesa no terreno inteiro.
 - Manete na tela (`#thr`, `showCtl()`, `syncThrottle()`): aparece também no computador e é arrastada com o mouse. Mouse na partida: botão esquerdo atira (como Espaço), direito arrastado gira a câmera, do meio centraliza; no replay o esquerdo continua girando.
 
 ## Testes
