@@ -1263,6 +1263,7 @@ function musicTick(dt){
 }
 // o navegador só libera som depois de um clique, toque ou tecla: o primeiro deles liga o áudio (e a música do menu)
 addEventListener('pointerdown',initAudio,true); addEventListener('keydown',initAudio,true);
+let semFoco=false; addEventListener('pointerdown',()=>{ semFoco=!document.hasFocus(); window.focus(); },true);   // semFoco: este clique só trouxe o teclado de volta, não atira. Dentro de um iframe (portais): o preventDefault dos cliques no voo impede o navegador de devolver o teclado ao jogo
 
 /* ---------- utilidades ---------- */
 const _m=new THREE.Matrix4(), _v=new V3(), _v2=new V3();
@@ -2055,6 +2056,7 @@ function syncThrottle(){ const h=160*P.thr; $('thrKnob').textContent=Math.round(
     if(!playing()) return;
     const touch=e.pointerType!=='mouse';
     if(!touch&&!REP.on){                                                                    // mouse na partida: botão esquerdo atira, o do meio centraliza a câmera, o direito arrastado gira
+      if(e.button===0&&semFoco){ e.preventDefault(); return; }
       if(e.button===0){ fireId=e.pointerId; try{glc.setPointerCapture(e.pointerId);}catch(_){} action('fire'); K.fire=true; e.preventDefault(); return; }
       if(e.button===1){ lookA=lookP=0; lookZ=1; e.preventDefault(); return; } }
     const orbit=touch?(REP.on||camMode===5&&e.clientX>innerWidth*.45):true;   // mouse no replay: arrastar gira a câmera em qualquer modo
@@ -2627,8 +2629,8 @@ function drawHUD(mode){
     txt((on?'▶ ':'')+WEAP[i].name+'  '+ammo[i],ex,ey,on?11:9.5,ammo[i]?C_HUD:C_WARN,'right'); ey+=14*U; }
   hx.globalAlpha=1; txt('FLARES '+flares,ex,ey+2*U,9.5,C_HUD,'right'); ey+=18*U;
   txt('CAM '+CAMS[mode],ex,ey,9.5,'#e6f2ee','right');
-  if(mode===3&&camTg) txt(camTg.alive?'ALVO · '+camTg.name+' · '+distTxt(camTg.pos.distanceTo(P.pos))+' · integridade '+Math.max(0,Math.round(camTg.hp/camTg.maxhp*100))+'%'+(isTouch?'':'  ·  T troca de alvo · arrastar gira · roda = zoom'):'ALVO DESTRUÍDO · '+camTg.name,cx,Ht-14*U,10,camTg.alive?'#e6f2ee':C_WARN,'center');
-  if(mode===5&&camMode===5) txt(isTouch?'direita: arraste para girar, pinça = zoom · esquerda: manche':'arraste para girar · roda do mouse ou , e . para zoom',cx,isTouch?cy+128*U:Ht-14*U,10,'#e6f2ee','center');
+  if(mode===3&&camTg) txt(camTg.alive?'ALVO · '+camTg.name+' · '+distTxt(camTg.pos.distanceTo(P.pos))+' · integridade '+Math.max(0,Math.round(camTg.hp/camTg.maxhp*100))+'%'+(isTouch?'':'  ·  T troca de alvo · botão direito gira · roda = zoom'):'ALVO DESTRUÍDO · '+camTg.name,cx,Ht-14*U,10,camTg.alive?'#e6f2ee':C_WARN,'center');
+  if(mode===5&&camMode===5) txt(isTouch?'direita: arraste para girar, pinça = zoom · esquerda: manche':'arraste com o botão direito para girar · roda do mouse ou , e . para zoom',cx,isTouch?cy+128*U:Ht-14*U,10,'#e6f2ee','center');
   if(!isTouch&&!paused&&mTime<14) txt('H = lista de teclas · mouse: esquerdo atira, direito gira a câmera, roda = zoom',cx,Ht-30*U,10,'#e6f2ee','center');
   pausa();
 }
