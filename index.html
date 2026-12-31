@@ -36,11 +36,11 @@ button{font:inherit;color:inherit;cursor:pointer}
 </style>
 <div id="touch">
   <div id="stick"><div id="knob"></div></div>
-  <div id="thr"><div id="thrFill"></div><div id="thrKnob">POT</div></div>
+  <div id="thr"><div id="thrFill"></div><div id="thrKnob" data-en="THR">POT</div></div>
   <div id="btns">
-    <button data-a="cam">CAM</button><button data-a="hud">HUD</button><button data-a="target">ALVO</button><button data-a="weapon">ARMA</button>
-    <button data-a="flare" id="flareBtn">FLARE</button><button data-a="gear" id="gearBtn">TREM</button><button data-a="pause">PAUSA</button>
-    <button data-k="brake">FREIO</button><button class="fire" data-k="fire">FOGO</button>
+    <button data-a="cam">CAM</button><button data-a="hud">HUD</button><button data-a="target" data-en="TARGET">ALVO</button><button data-a="weapon" data-en="WEAPON">ARMA</button>
+    <button data-a="flare" id="flareBtn">FLARE</button><button data-a="gear" id="gearBtn" data-en="GEAR">TREM</button><button data-a="pause" data-en="PAUSE">PAUSA</button>
+    <button data-k="brake" data-en="BRAKE">FREIO</button><button class="fire" data-k="fire" data-en="FIRE">FOGO</button>
   </div>
 </div>
 
@@ -79,20 +79,29 @@ details{margin-top:12px;font-size:13px} summary{cursor:pointer;color:var(--hud)}
 #rep button{height:36px;min-width:42px;padding:0 9px;border-radius:8px;border:1px solid var(--line);background:rgba(9,20,30,.6);color:var(--hud);font-size:12px;font-weight:700;white-space:nowrap}
 #repT{flex:1;min-width:50px;accent-color:#8dffc0} #repL{font-size:12px;color:var(--hud);white-space:nowrap}
 </style>
-<div id="rep"><button data-r="back">−10s</button><button data-r="play" id="repP">❚❚</button><button data-r="fwd">+10s</button><input type="range" id="repT" min="0" max="1" value="0" aria-label="Ponto do replay"><span id="repL">0:00 / 0:00</span><button data-r="spd" id="repS">1×</button><button data-r="cam">CÂM</button><button data-r="free">LIVRE</button><button data-r="jet">AVIÃO</button><button data-r="exit">SAIR</button></div>
-<div id="help"><div><h2>TECLAS</h2><div id="helpKeys"></div><p>H ou Esc para fechar. O jogo fica em pausa enquanto esta lista está aberta.</p></div></div>
+<div id="rep"><button data-r="back">−10s</button><button data-r="play" id="repP">❚❚</button><button data-r="fwd">+10s</button><input type="range" id="repT" min="0" max="1" value="0" aria-label="Ponto do replay"><span id="repL">0:00 / 0:00</span><button data-r="spd" id="repS">1×</button><button data-r="cam" data-en="CAM">CÂM</button><button data-r="free" data-en="FREE">LIVRE</button><button data-r="jet" data-en="JET">AVIÃO</button><button data-r="exit" data-en="EXIT">SAIR</button></div>
+<div id="help"><div><h2 data-en="KEYS">TECLAS</h2><div id="helpKeys"></div><p><span data-en="H">H</span><span id="helpEsc" data-en=" or Esc"> ou Esc</span><span data-en=" to close. The game is paused while this list is open."> para fechar. O jogo fica em pausa enquanto esta lista está aberta.</span></p></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
+// CRAZYGAMES: window.__cg só existe no pacote montado por tools/build-cg.mjs (definido em cg-boot.js antes deste script). No site próprio é null.
+const CG=window.__cg||null;
+// IDIOMA: escolha salva, senão o idioma informado pela CrazyGames, senão o do navegador. Português para "pt…", inglês para o resto. Todo texto visível passa por T(pt,en).
+const LANG=(()=>{ let l=null; try{ l=localStorage.getItem('ceudeaco_lang'); }catch(e){} const h=/^#lang=(pt|en)$/.exec(location.hash); if(h) l=h[1]; return l==='pt'||l==='en'?l:/^pt/i.test(CG&&CG.locale||navigator.language||'')?'pt':'en'; })();
+const T=(pt,en)=>LANG==='pt'?pt:en, LOC=T('pt-BR','en-US'), dec=s=>LANG==='pt'?s.replace('.',','):s;
+// sem localStorage (bloqueado dentro de iframe, por exemplo), a escolha vai no endereço: #lang=pt
+function setLang(l){ try{ localStorage.setItem('ceudeaco_lang',l); if(location.hash) location.hash=''; }catch(e){ location.hash='lang='+l; } location.reload(); }
+if(LANG==='en'){ document.documentElement.lang='en'; document.title='Steel Sky'; document.querySelectorAll('[data-en]').forEach(e=>{ e.textContent=e.dataset.en; }); $('repT').setAttribute('aria-label','Replay position'); }
+if(CG){ $('helpEsc').remove(); $('thrKnob').style.fontSize='11px'; }   // na CrazyGames, Esc fecha a tela cheia: o jogo não usa essa tecla
 const V3=THREE.Vector3, Q=THREE.Quaternion;
 const AX=new V3(1,0,0), AY=new V3(0,1,0), AZ=new V3(0,0,1);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 let seed=7; const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
 let gseed=1; const grnd=()=>{gseed=(gseed*16807)%2147483647;return gseed/2147483647;};   // sorteios que mudam o jogo (decisões dos inimigos, flares): com semente, para o replay repetir a partida
-const isTouch=('ontouchstart' in window)||navigator.maxTouchPoints>0;
+const isTouch=CG&&CG.touch!==null?CG.touch:('ontouchstart' in window)||navigator.maxTouchPoints>0;
 
 /* ---------- cena ---------- */
 const glc=$('gl'), hudc=$('hud'), hx=hudc.getContext('2d');
@@ -841,36 +850,37 @@ let msgs=[];
 let REC=null; const REP={on:false,i:0,ai:0,acc:0,paused:false,speed:1,seek:null,leave:false,quiet:false,fast:false,app:false,bad:false,ret:'end'};
 const say=(t,warn)=>{msgs.push({t:mTime,text:t,warn:!!warn}); if(msgs.length>4)msgs.shift();};
 const WEAP=[
-  {id:'gun', name:'CANHÃO',          max:480},
-  {id:'ir',  name:'VESPA  curto',    max:4, range:5200, air:true, speed:760,turn:2.3,life:9, dmg:60},
-  {id:'rd',  name:'LANÇA  médio',    max:4, range:14000,air:true, speed:820,turn:1.7,life:20,dmg:60},
-  {id:'ag',  name:'ARPÃO  ar-solo',  max:4, range:9500, air:false,speed:600,turn:1.9,life:22,dmg:120},
+  {id:'gun', name:T('CANHÃO','CANNON'),          max:480},
+  {id:'ir',  name:T('VESPA  curto','WASP  short'),    max:4, range:5200, air:true, speed:760,turn:2.3,life:9, dmg:60},
+  {id:'rd',  name:T('LANÇA  médio','LANCE  medium'),    max:4, range:14000,air:true, speed:820,turn:1.7,life:20,dmg:60},
+  {id:'ag',  name:T('ARPÃO  ar-solo','PIKE  air-ground'),  max:4, range:9500, air:false,speed:600,turn:1.9,life:22,dmg:120},
   {id:'bomb',name:'GBU-32 JDAM',     max:4}
 ];
 const ENM={speed:540,turn:0.9,life:11,dmg:30};
 /* ARMAMENTO POR COMPARTIMENTO: as armas vão dentro da fuselagem, então só se leva o que cabe. Cada compartimento lateral leva 1 VESPA.
    O principal (barriga) tem 6 espaços: a LANÇA ocupa 1; a GBU-32 e o ARPÃO ocupam 2 cada. A carga é escolhida no briefing e fica salva por missão. */
 const LD_MAIN=6, LD_SIDE=2, LD_COST={rd:1,ag:2,bomb:2};
-const LD_ROWS=[{id:'rd',n:'LANÇA',d:'míssil ar-ar de médio alcance · 1 espaço'},{id:'bomb',n:'GBU-32 JDAM',d:'bomba guiada, solo e navios · 2 espaços'},{id:'ag',n:'ARPÃO',d:'míssil ar-solo, solo e navios · 2 espaços'}];
-const LD_PRE=[{n:'SUPERIORIDADE AÉREA',d:'6 LANÇA',l:{ir:2,rd:6,ag:0,bomb:0}},{n:'ATAQUE',d:'2 GBU-32 + 2 LANÇA',l:{ir:2,rd:2,ag:0,bomb:2}},{n:'ATAQUE PESADO',d:'2 GBU-32 + 1 ARPÃO',l:{ir:2,rd:0,ag:1,bomb:2}}];
+const LD_ROWS=[{id:'rd',n:T('LANÇA','LANCE'),d:T('míssil ar-ar de médio alcance · 1 espaço','medium-range air-to-air missile · 1 slot')},{id:'bomb',n:'GBU-32 JDAM',d:T('bomba guiada, solo e navios · 2 espaços','guided bomb, ground and ships · 2 slots')},{id:'ag',n:T('ARPÃO','PIKE'),d:T('míssil ar-solo, solo e navios · 2 espaços','air-to-ground missile, ground and ships · 2 slots')}];
+const LD_PRE=[{n:T('SUPERIORIDADE AÉREA','AIR SUPERIORITY'),d:T('6 LANÇA','6 LANCE'),l:{ir:2,rd:6,ag:0,bomb:0}},{n:T('ATAQUE','STRIKE'),d:T('2 GBU-32 + 2 LANÇA','2 GBU-32 + 2 LANCE'),l:{ir:2,rd:2,ag:0,bomb:2}},{n:T('ATAQUE PESADO','HEAVY STRIKE'),d:T('2 GBU-32 + 1 ARPÃO','2 GBU-32 + 1 PIKE'),l:{ir:2,rd:0,ag:1,bomb:2}}];
 const ldUsed=l=>l.rd*LD_COST.rd+l.ag*LD_COST.ag+l.bomb*LD_COST.bomb;
 const ldOk=l=>!!l&&['ir','rd','ag','bomb'].every(k=>Number.isInteger(l[k])&&l[k]>=0)&&l.ir<=LD_SIDE&&ldUsed(l)<=LD_MAIN;
-const ldRec=i=>/solo|naval/i.test(MISSIONS[i].type)?2:0;   // carga recomendada: ataque pesado contra alvos de superfície, superioridade aérea no resto
+const ldRec=i=>MISSIONS[i].surf?2:0;   // carga recomendada: ataque pesado contra alvos de superfície, superioridade aérea no resto
 let LOADS={}, loadNow={ir:0,rd:0,ag:0,bomb:0}; try{ LOADS=JSON.parse(localStorage.getItem('ceudeaco_carga')); }catch(e){} if(!LOADS||typeof LOADS!=='object') LOADS={};
 function getLoad(i){ const l=LOADS[i]; return ldOk(l)?l:Object.assign({},LD_PRE[ldRec(i)].l); }
 function setLoad(i,l){ if(!ldOk(l)) return; LOADS[i]=l; try{ localStorage.setItem('ceudeaco_carga',JSON.stringify(LOADS)); }catch(e){} }
-const ldTxt=l=>[[l.ir,'VESPA'],[l.rd,'LANÇA'],[l.bomb,'GBU-32'],[l.ag,'ARPÃO']].filter(a=>a[0]).map(a=>a[0]+' '+a[1]).join(' · ')||'só o canhão';
+const ldTxt=l=>[[l.ir,T('VESPA','WASP')],[l.rd,T('LANÇA','LANCE')],[l.bomb,'GBU-32'],[l.ag,T('ARPÃO','PIKE')]].filter(a=>a[0]).map(a=>a[0]+' '+a[1]).join(' · ')||T('só o canhão','cannon only');
 let ammo=[],flares=0;
-const CAMS=['COCKPIT','PERSEGUIÇÃO','PASSAGEM','ALVO','ARMA','ÓRBITA','PERSEGUIÇÃO 2','HUD','LIVRE','ROTA'];
+const CAMS=['COCKPIT',T('PERSEGUIÇÃO','CHASE'),T('PASSAGEM','FLYBY'),T('ALVO','TARGET'),T('ARMA','WEAPON'),T('ÓRBITA','ORBIT'),T('PERSEGUIÇÃO 2','CHASE 2'),'HUD',T('LIVRE','FREE'),T('ROTA','TRAIL')];
 const CAMSEQ=[0,7,1,2,3,4,5,6,9,8];   // ordem do C/X: a câmera HUD (visão do piloto com simbologia de voo) vem logo depois da COCKPIT
 const sndSpd=alt=>340-Math.min(Math.max(alt,0),11000)*.0041;
 // CONFIGURAÇÕES: unidades métricas (km/h, m, km) ou imperiais (nós, pés, milhas náuticas)
 let IMP=false; try{ IMP=localStorage.getItem('ceudeaco_unid')==='imp'; }catch(e){}
 function setUnits(imp){ IMP=!!imp; try{ localStorage.setItem('ceudeaco_unid',IMP?'imp':'met'); }catch(e){} }
 const uSpd=ms=>Math.round(ms*(IMP?1.94384:3.6)), uSpdL=()=>IMP?'kt':'km/h', spdTxt=ms=>uSpd(ms)+' '+uSpdL();
-const uAlt=m=>Math.round(m*(IMP?3.28084:1)), uAltL=()=>IMP?'ft':'m', altTxt=m=>uAlt(m).toLocaleString('pt-BR')+' '+uAltL();
+const uAlt=m=>Math.round(m*(IMP?3.28084:1)), uAltL=()=>IMP?'ft':'m', altTxt=m=>uAlt(m).toLocaleString(LOC)+' '+uAltL();
 const distTxt=m=>IMP?(m/1852).toFixed(1)+' nm':(m/1000).toFixed(1)+' km';
-const unitsHTML=()=>'<p style="margin:10px 0 4px"><b style="color:var(--hud)">Música</b> · <span id="musV">'+Math.round(MUSV*100)+'%</span></p><input type="range" id="musR" min="0" max="100" step="5" value="'+Math.round(MUSV*100)+'" style="width:100%;accent-color:#8dffc0;touch-action:none"><p style="margin:10px 0 4px"><b style="color:var(--hud)">Unidades</b></p><button class="go '+(IMP?'ghost':'')+'" data-unit="met" style="margin-top:0">MÉTRICO · km/h, m, km</button><button class="go '+(IMP?'':'ghost')+'" data-unit="imp" style="margin-top:0">IMPERIAL · nós, pés, nm</button><p style="margin:10px 0 4px"><b style="color:var(--hud)">Voo</b></p><button class="go '+(ARC?'ghost':'')+'" data-voo="real" style="margin-top:0">REALISTA · curva custa velocidade, estol</button><button class="go '+(ARC?'':'ghost')+'" data-voo="arc" style="margin-top:0">ARCADE · resposta rápida, sem punição</button><p style="margin:10px 0 4px"><b style="color:var(--hud)">Desenvolvimento</b></p><button class="go '+(DEV?'':'ghost')+'" data-dev="1" style="margin-top:0">TELEMETRIA NO HUD · '+(DEV?'LIGADA':'DESLIGADA')+'</button>';
+const langHTML=()=>'<p style="margin:10px 0 4px"><b style="color:var(--hud)">'+T('Idioma','Language')+'</b></p><button class="go '+(LANG==='pt'?'':'ghost')+'" data-lang="pt" style="margin-top:0">PORTUGUÊS</button><button class="go '+(LANG==='en'?'':'ghost')+'" data-lang="en" style="margin-top:0">ENGLISH</button>';   // só no menu: trocar recarrega a página
+const unitsHTML=()=>'<p style="margin:10px 0 4px"><b style="color:var(--hud)">'+T('Música','Music')+'</b> · <span id="musV">'+Math.round(MUSV*100)+'%</span></p><input type="range" id="musR" min="0" max="100" step="5" value="'+Math.round(MUSV*100)+'" style="width:100%;accent-color:#8dffc0;touch-action:none"><p style="margin:10px 0 4px"><b style="color:var(--hud)">'+T('Unidades','Units')+'</b></p><button class="go '+(IMP?'ghost':'')+'" data-unit="met" style="margin-top:0">'+T('MÉTRICO · km/h, m, km','METRIC · km/h, m, km')+'</button><button class="go '+(IMP?'':'ghost')+'" data-unit="imp" style="margin-top:0">'+T('IMPERIAL · nós, pés, nm','IMPERIAL · knots, feet, nm')+'</button><p style="margin:10px 0 4px"><b style="color:var(--hud)">'+T('Voo','Flight')+'</b></p><button class="go '+(ARC?'ghost':'')+'" data-voo="real" style="margin-top:0">'+T('REALISTA · curva custa velocidade, estol','REALISTIC · turns cost speed, stalls')+'</button><button class="go '+(ARC?'':'ghost')+'" data-voo="arc" style="margin-top:0">'+T('ARCADE · resposta rápida, sem punição','ARCADE · quick response, forgiving')+'</button><p style="margin:10px 0 4px"><b style="color:var(--hud)">'+T('Desenvolvimento','Developer')+'</b></p><button class="go '+(DEV?'':'ghost')+'" data-dev="1" style="margin-top:0">'+T('TELEMETRIA NO HUD · ','HUD TELEMETRY · ')+(DEV?T('LIGADA','ON'):T('DESLIGADA','OFF'))+'</button>';
 // modo desenvolvimento: mostra a telemetria do modelo de voo no HUD (umidade, motor, carga, trem, posição, FPS)
 let DEV=false, devFps=60, devLast=0, devV=0, devT=0, devAcc=0; try{ DEV=localStorage.getItem('ceudeaco_dev')==='1'; }catch(e){}
 // MODO DE VOO: REALISTA (padrão) ou ARCADE. No arcade os comandos e o motor respondem bem mais rápido, a curva forte quase não custa velocidade e o estol é brando.
@@ -1055,7 +1065,7 @@ function spawn(o){
   o.alive=true; o.pos=o.mesh.position; o.vel=o.vel||new V3; o.maxhp=o.hp; scene.add(o.mesh); ents.push(o); return o;
 }
 function addFighter(x,y,z,target,name){
-  const e=spawn({kind:'fighter',name:name||'Caça inimigo',air:true,team:1,hp:40,r:30,mesh:enemyModel(1.6),
+  const e=spawn({kind:'fighter',name:name||T('Caça inimigo','Enemy fighter'),air:true,team:1,hp:40,r:30,mesh:enemyModel(1.6),
     dir:new V3(0,0,1),speed:235,turn:0.36,cd:7+rnd()*12,extend:0,target:target||P});
   e.pos.set(x,y,z); return e;
 }
@@ -1243,14 +1253,14 @@ function updateParts(dt){
 function damage(o,amt){
   if(!o.alive) return;
   o.hp-=amt;
-  if(o===P){ hitFlash=.5; if(P.hp<=0) playerDown('Sua aeronave foi abatida.'); return; }
+  if(o===P){ hitFlash=.5; if(P.hp<=0) playerDown(T('Sua aeronave foi abatida.','Your aircraft was shot down.')); return; }
   if(o.hp<=0) kill(o);
 }
 function kill(e){
   e.alive=false; scene.remove(e.mesh); boom(e.pos,e.air?70:130);
   if(e.air) fx.push({pos:e.pos.clone(),vel:e.vel.clone().multiplyScalar(.7),t:0,life:14,rate:.05,acc:0});   // destroços em queda
   else if(e.kind!=='ship'||true) fx.push({pos:e.pos.clone(),t:0,life:e.kind==='ship'?16:12,rate:.16,acc:0});     // coluna de fumaça
-  if(e.team===1){ stats.kills++; say('ALVO DESTRUÍDO · '+e.name); } else say('PERDEMOS: '+e.name,true);
+  if(e.team===1){ stats.kills++; say(T('ALVO DESTRUÍDO · ','TARGET DESTROYED · ')+e.name); } else say(T('PERDEMOS: ','WE LOST: ')+e.name,true);
   if(tgt===e){ tgt=null; lockT=0; }
 }
 function playerDown(why){
@@ -1265,7 +1275,7 @@ function playerDown(why){
 function finish(win,why){
   if(endRes) return;
   endRes={win,why}; endT=win?2.2:2.6;
-  if(win) say('MISSÃO CUMPRIDA'); else say('MISSÃO FRACASSADA',true);
+  if(win) say(T('MISSÃO CUMPRIDA','MISSION COMPLETE')); else say(T('MISSÃO FRACASSADA','MISSION FAILED'),true);
 }
 
 /* ---------- armas ---------- */
@@ -1299,7 +1309,7 @@ function updateBays(dt){
 function fireWeapon(){
   const w=WEAP[wIdx];
   if(w.id==='gun') return;
-  if(ammo[wIdx]<=0){ say('SEM MUNIÇÃO: '+w.name,true); return; }
+  if(ammo[wIdx]<=0){ say(T('SEM MUNIÇÃO: ','OUT OF AMMO: ')+w.name,true); return; }
   ammo[wIdx]--; stats.shots++;
   const bay=w.id==='ir'?((baySide=-baySide)>0?'sideR':'sideL'):'main', b=BAY[bay], wait=(1-b.k)*.38+.03;
   if(b.hold<=0) noise(.22,520,.32);                                     // baque das portas abrindo
@@ -1317,7 +1327,7 @@ function bombMesh(){
   return g;
 }
 (function loadBombModel(){
-  if(!THREE.GLTFLoader) return;
+  if(CG||!THREE.GLTFLoader) return;   // o pacote da CrazyGames não leva gbu32/
   new THREE.GLTFLoader().load('gbu32/scene.gltf',gl=>{ try{
     const inner=gl.scene, bb=new THREE.Box3().setFromObject(inner), c=bb.getCenter(new V3()), sz=bb.getSize(new V3());
     inner.position.sub(c); const piv=new THREE.Group(); piv.add(inner);
@@ -1345,14 +1355,14 @@ function release(w,bay){
   if(w.id==='bomb'){
     const mesh=bombMesh(); mesh.position.copy(p0); scene.add(mesh);
     const gt=tgt&&tgt.alive&&!tgt.air&&tgt.team===1?tgt:null;   // JDAM: com alvo de solo selecionado, a bomba corrige a queda na direção dele
-    const b={mesh,pos:mesh.position,vel:P.vel.clone().addScaledVector(up,-6),alive:true,dir:fwd.clone(),t:0,tgt:gt,vh:Math.max(60,Math.hypot(P.vel.x,P.vel.z))}; bombs.push(b); lastWeapon=b; say(gt?'GBU-32 liberada · '+gt.name:'GBU-32 liberada');
+    const b={mesh,pos:mesh.position,vel:P.vel.clone().addScaledVector(up,-6),alive:true,dir:fwd.clone(),t:0,tgt:gt,vh:Math.max(60,Math.hypot(P.vel.x,P.vel.z))}; bombs.push(b); lastWeapon=b; say(gt?T('GBU-32 liberada · ','GBU-32 released · ')+gt.name:T('GBU-32 liberada','GBU-32 released'));
     return;
   }
   const locked=lockT>1&&tgt&&tgt.alive;
   const m=lastWeapon=launch(P,locked?tgt:null,w,fwd,w.id);
   m.pos.copy(p0); m.drop=side?.09:.28; m.spd=Math.min(P.speed,w.speed); m.vel=P.vel.clone().addScaledVector(up,side?-1.5:-8).addScaledVector(right,side*3);
   m.mesh.scale.setScalar(.7); m.glow=m.mesh.children[m.mesh.children.length-1]; m.glow.visible=false; orient(m.mesh,m.dir);
-  say(locked?w.name.split(' ')[0]+' disparado · '+tgt.name:w.name.split(' ')[0]+' disparado sem trava');
+  say(locked?w.name.split(' ')[0]+T(' disparado · ',' fired · ')+tgt.name:w.name.split(' ')[0]+T(' disparado sem trava',' fired without lock'));
 }
 let gunCd=0;
 // tiro de canhão no chão ou na água: volta até a superfície e levanta poeira com estilhaços, ou uma coluna de respingo
@@ -1426,13 +1436,13 @@ function flareAlarm(dt){
   if(flareTTI<FL_WARN){ flareBeepT-=dt; if(flareBeepT<=0){ flareBeepT=.13; beep(2100,.06,.1); } } else flareBeepT=0;
 }
 function dropFlares(){
-  if(flares<=0){ say('SEM FLARES',true); return; }
+  if(flares<=0){ say(T('SEM FLARES','NO FLARES'),true); return; }
   flares--; flareQ=4; flareQT=0;
   let fooled=0, early=0;
   for(const m of missiles) if(m.alive&&m.target===P&&m.pos.distanceTo(P.pos)<4500){
     const inWin=missileTTI(m)<=FL_WIN;
     if(grnd()<(inWin?.85:.2)){ m.target=null; fooled++; } else if(!inWin) early++; }
-  say(fooled?'FLARES · míssil despistado':early?'FLARES · cedo demais':'FLARES');
+  say(fooled?T('FLARES · míssil despistado','FLARES · missile decoyed'):early?T('FLARES · cedo demais','FLARES · too early'):'FLARES');
   noise(.25,3000,.12);
 }
 function nextTarget(){
@@ -1442,8 +1452,8 @@ function nextTarget(){
 }
 function toggleGear(){
   // trem de pouso sempre manual: o jogador recolhe depois de decolar e baixa para pousar
-  if(P.onGround){ say('Trem travado: avião no chão',true); return; }
-  if(!P.gear&&P.gearT>.5&&P.speed>170){ say('Rápido demais para baixar o trem (máx. '+spdTxt(170)+')',true); return; }
+  if(P.onGround){ say(T('Trem travado: avião no chão','Gear locked: aircraft on the ground'),true); return; }
+  if(!P.gear&&P.gearT>.5&&P.speed>170){ say(T('Rápido demais para baixar o trem (máx. ','Too fast to lower the gear (max ')+spdTxt(170)+')',true); return; }
   P.gear=!P.gear;
 }
 function nextWeapon(){ do{ wIdx=(wIdx+1)%WEAP.length; }while(wIdx&&!loadNow[WEAP[wIdx].id]); lockT=0; beep(660,.05,.04); }   // pula as armas que não foram carregadas
@@ -1476,72 +1486,72 @@ function nextCam(i,dir){ let m=i; if(m===undefined){ const n=CAMSEQ.length; let 
 
 /* ---------- missões (roteiros próprios) ---------- */
 const MISSIONS=[
- {name:'Céu Aberto',type:'Voo livre',free:true,
-  brief:'Voo de teste, sem inimigos nem objetivo. Use para treinar decolagem, trem de pouso, estol, câmeras e pouso, e para explorar os cânions.',
-  goals:['Voar à vontade pelo mapa','Nenhum inimigo no ar nem no solo'],
+ {name:T('Céu Aberto','Open Sky'),type:T('Voo livre','Free flight'),free:true,
+  brief:T('Voo de teste, sem inimigos nem objetivo. Use para treinar decolagem, trem de pouso, estol, câmeras e pouso, e para explorar os cânions.','Test flight with no enemies and no objective. Use it to practice takeoff, landing gear, stalls, cameras and landing, and to explore the canyons.'),
+  goals:[T('Voar à vontade pelo mapa','Fly anywhere on the map'),T('Nenhum inimigo no ar nem no solo','No enemies in the air or on the ground')],
   setup(){ M.rtb=true; },
-  status(){ return 'Voo livre'; },
+  status(){ return T('Voo livre','Free flight'); },
   check(){ return null; }},
- {name:'Vigília do Amanhecer',type:'Interceptação',
-  brief:'Uma formação de bombardeiros cruza o estreito rumo à nossa base em Porto Âmbar. Dois caças fazem a escolta. Derrube os bombardeiros antes que cheguem à pista.',
-  goals:['Destruir os 3 bombardeiros','Proteger a base de Porto Âmbar'],
+ {name:T('Vigília do Amanhecer','Dawn Watch'),type:T('Interceptação','Interception'),
+  brief:T('Uma formação de bombardeiros cruza o estreito rumo à nossa base em Porto Âmbar. Dois caças fazem a escolta. Derrube os bombardeiros antes que cheguem à pista.','A bomber formation is crossing the strait toward our base at Port Amber, escorted by two fighters. Shoot the bombers down before they reach the runway.'),
+  goals:[T('Destruir os 3 bombardeiros','Destroy the 3 bombers'),T('Proteger a base de Porto Âmbar','Protect the Port Amber base')],
   setup(){
     P.pos.set(0,1800,8000);
-    const b=landNear(0,12500); M.base=addGround('base',b[0],b[1],{team:0,hp:9999,name:'Porto Âmbar'});
+    const b=landNear(0,12500); M.base=addGround('base',b[0],b[1],{team:0,hp:9999,name:T('Porto Âmbar','Port Amber')});
     M.bombers=[];
     for(const dx of [-700,0,700]){
       const s=new V3(dx,2300,-15000+Math.abs(dx)), d=new V3(b[0]-s.x,0,b[1]-s.z);
-      M.bombers.push(addHeavy(s.x,s.y,s.z,d,{kind:'bomber',name:'Bombardeiro',team:1,hp:100,c1:0x5b4a44,c2:0x3d302c,primary:true,dest:new V3(b[0],0,b[1])}));
+      M.bombers.push(addHeavy(s.x,s.y,s.z,d,{kind:'bomber',name:T('Bombardeiro','Bomber'),team:1,hp:100,c1:0x5b4a44,c2:0x3d302c,primary:true,dest:new V3(b[0],0,b[1])}));
     }
-    addFighter(-400,2600,-9000,P,'Escolta'); addFighter(500,2500,-9500,P,'Escolta');
+    addFighter(-400,2600,-9000,P,T('Escolta','Escort')); addFighter(500,2500,-9500,P,T('Escolta','Escort'));
   },
-  status(){ return 'Bombardeiros restantes: '+M.bombers.filter(e=>e.alive).length+'/3'; },
+  status(){ return T('Bombardeiros restantes: ','Bombers left: ')+M.bombers.filter(e=>e.alive).length+'/3'; },
   check(){
-    for(const e of M.bombers) if(e.alive&&e.pos.distanceTo(_v.copy(e.dest).setY(e.pos.y))<900) return ['fail','Os bombardeiros alcançaram a base.'];
+    for(const e of M.bombers) if(e.alive&&e.pos.distanceTo(_v.copy(e.dest).setY(e.pos.y))<900) return ['fail',T('Os bombardeiros alcançaram a base.','The bombers reached the base.')];
     return M.bombers.every(e=>!e.alive)?'win':null;
   }},
- {name:'Martelo de Sal',type:'Ataque ao solo',
-  brief:'O inimigo montou uma estação de radar na ilha ao norte, abastecida por dois depósitos de combustível. O complexo é coberto por baterias antiaéreas e uma patrulha. Voe baixo, use os mísseis ARPÃO ou as bombas GBU-32 JDAM.',
-  goals:['Destruir a estação de radar','Destruir os 2 depósitos','Baterias antiaéreas são opcionais'],
+ {name:T('Martelo de Sal','Salt Hammer'),type:T('Ataque ao solo','Ground attack'),surf:true,
+  brief:T('O inimigo montou uma estação de radar na ilha ao norte, abastecida por dois depósitos de combustível. O complexo é coberto por baterias antiaéreas e uma patrulha. Voe baixo, use os mísseis ARPÃO ou as bombas GBU-32 JDAM.','The enemy has set up a radar station on the northern island, supplied by two fuel depots. Anti-air batteries and a patrol cover the site. Fly low and use PIKE missiles or GBU-32 JDAM bombs.'),
+  goals:[T('Destruir a estação de radar','Destroy the radar station'),T('Destruir os 2 depósitos','Destroy the 2 depots'),T('Baterias antiaéreas são opcionais','Anti-air batteries are optional')],
   setup(){
     P.pos.set(0,1500,9000);
     const c=landNear(-3000,-9000); M.prim=[];
-    M.prim.push(addGround('radar',c[0],c[1],{hp:150,name:'Estação de radar',primary:true}));
-    let s=landNear(c[0]+420,c[1]+260); M.prim.push(addGround('depot',s[0],s[1],{hp:100,name:'Depósito',primary:true}));
-    s=landNear(c[0]-380,c[1]+420); M.prim.push(addGround('depot',s[0],s[1],{hp:100,name:'Depósito',primary:true}));
-    s=landNear(c[0]+900,c[1]-500); addGround('sam',s[0],s[1],{hp:80,name:'Bateria antiaérea'});
-    s=landNear(c[0]-900,c[1]+900); addGround('sam',s[0],s[1],{hp:80,name:'Bateria antiaérea'});
-    addFighter(c[0]+1500,2200,c[1]+2500,P,'Patrulha'); addFighter(c[0]-1800,2400,c[1]+1200,P,'Patrulha');
+    M.prim.push(addGround('radar',c[0],c[1],{hp:150,name:T('Estação de radar','Radar station'),primary:true}));
+    let s=landNear(c[0]+420,c[1]+260); M.prim.push(addGround('depot',s[0],s[1],{hp:100,name:T('Depósito','Depot'),primary:true}));
+    s=landNear(c[0]-380,c[1]+420); M.prim.push(addGround('depot',s[0],s[1],{hp:100,name:T('Depósito','Depot'),primary:true}));
+    s=landNear(c[0]+900,c[1]-500); addGround('sam',s[0],s[1],{hp:80,name:T('Bateria antiaérea','Anti-air battery')});
+    s=landNear(c[0]-900,c[1]+900); addGround('sam',s[0],s[1],{hp:80,name:T('Bateria antiaérea','Anti-air battery')});
+    addFighter(c[0]+1500,2200,c[1]+2500,P,T('Patrulha','Patrol')); addFighter(c[0]-1800,2400,c[1]+1200,P,T('Patrulha','Patrol'));
   },
-  status(){ return 'Alvos primários: '+M.prim.filter(e=>e.alive).length+'/3'; },
+  status(){ return T('Alvos primários: ','Primary targets: ')+M.prim.filter(e=>e.alive).length+'/3'; },
   check(){ return M.prim.every(e=>!e.alive)?'win':null; }},
- {name:'Fio de Prata',type:'Escolta',
-  brief:'O cargueiro Gaivota leva suprimentos médicos para o norte e não tem defesas. Fique perto dele: caças inimigos vão tentar a interceptação em duas ondas.',
-  goals:['Manter o cargueiro Gaivota no ar','Acompanhar até o ponto de entrega'],
+ {name:T('Fio de Prata','Silver Thread'),type:T('Escolta','Escort'),
+  brief:T('O cargueiro Gaivota leva suprimentos médicos para o norte e não tem defesas. Fique perto dele: caças inimigos vão tentar a interceptação em duas ondas.','The cargo plane Seagull is carrying medical supplies north and has no defenses. Stay close to it: enemy fighters will try to intercept it in two waves.'),
+  goals:[T('Manter o cargueiro Gaivota no ar','Keep the cargo plane Seagull in the air'),T('Acompanhar até o ponto de entrega','Escort it to the delivery point')],
   setup(){
     P.pos.set(300,2100,8300);
-    M.cargo=addHeavy(-300,2000,9500,new V3(0,0,-1),{kind:'transport',name:'Cargueiro Gaivota',team:0,hp:280,c1:0xd7dde2,c2:0x4d7fb0,speed:140});
+    M.cargo=addHeavy(-300,2000,9500,new V3(0,0,-1),{kind:'transport',name:T('Cargueiro Gaivota','Cargo plane Seagull'),team:0,hp:280,c1:0xd7dde2,c2:0x4d7fb0,speed:140});
     M.endZ=-12500; M.w1=false; M.w2=false;
   },
   tick(t){
     const c=M.cargo;
-    if(!M.w1&&t>45){ M.w1=true; say('RADAR: contatos à frente!',true);
-      addFighter(c.pos.x-900,2500,c.pos.z-7500,c,'Interceptador'); addFighter(c.pos.x+900,2300,c.pos.z-8000,P,'Interceptador'); }
-    if(!M.w2&&t>110){ M.w2=true; say('RADAR: segunda onda pelo leste!',true);
-      addFighter(c.pos.x+8000,2600,c.pos.z-2500,c,'Interceptador'); addFighter(c.pos.x+8600,2200,c.pos.z-3200,c,'Interceptador'); addFighter(c.pos.x+8300,2900,c.pos.z-1800,P,'Interceptador'); }
+    if(!M.w1&&t>45){ M.w1=true; say(T('RADAR: contatos à frente!','RADAR: contacts ahead!'),true);
+      addFighter(c.pos.x-900,2500,c.pos.z-7500,c,T('Interceptador','Interceptor')); addFighter(c.pos.x+900,2300,c.pos.z-8000,P,T('Interceptador','Interceptor')); }
+    if(!M.w2&&t>110){ M.w2=true; say(T('RADAR: segunda onda pelo leste!','RADAR: second wave from the east!'),true);
+      addFighter(c.pos.x+8000,2600,c.pos.z-2500,c,T('Interceptador','Interceptor')); addFighter(c.pos.x+8600,2200,c.pos.z-3200,c,T('Interceptador','Interceptor')); addFighter(c.pos.x+8300,2900,c.pos.z-1800,P,T('Interceptador','Interceptor')); }
   },
-  status(){ const c=M.cargo; return 'Gaivota: '+Math.max(0,Math.round(c.hp/c.maxhp*100))+'%  ·  entrega a '+distTxt(Math.max(0,c.pos.z-M.endZ)); },
-  check(){ if(!M.cargo.alive) return ['fail','O cargueiro Gaivota foi derrubado.']; return M.cargo.pos.z<M.endZ?'win':null; }},
- {name:'Maré Negra',type:'Ataque naval',
-  brief:'Duas corvetas inimigas bloqueiam o canal e lançam mísseis em tudo que voa. Uma patrulha de caças dá cobertura. Afunde as duas embarcações.',
-  goals:['Afundar as 2 corvetas','Sobreviver à cobertura aérea'],
+  status(){ const c=M.cargo; return T('Gaivota: ','Seagull: ')+Math.max(0,Math.round(c.hp/c.maxhp*100))+T('%  ·  entrega a ','%  ·  delivery in ')+distTxt(Math.max(0,c.pos.z-M.endZ)); },
+  check(){ if(!M.cargo.alive) return ['fail',T('O cargueiro Gaivota foi derrubado.','The cargo plane Seagull was shot down.')]; return M.cargo.pos.z<M.endZ?'win':null; }},
+ {name:T('Maré Negra','Black Tide'),type:T('Ataque naval','Naval strike'),surf:true,
+  brief:T('Duas corvetas inimigas bloqueiam o canal e lançam mísseis em tudo que voa. Uma patrulha de caças dá cobertura. Afunde as duas embarcações.','Two enemy corvettes are blocking the channel and firing missiles at anything that flies, with a fighter patrol for cover. Sink both ships.'),
+  goals:[T('Afundar as 2 corvetas','Sink the 2 corvettes'),T('Sobreviver à cobertura aérea','Survive the air cover')],
   setup(){
     P.pos.set(0,1600,9000); M.prim=[];
-    let s=seaNear(4000,-10000); M.prim.push(addGround('ship',s[0],s[1],{hp:220,name:'Corveta Áspide',primary:true}));
-    s=seaNear(s[0]+1300,s[1]+900); M.prim.push(addGround('ship',s[0],s[1],{hp:220,name:'Corveta Naja',primary:true}));
-    addFighter(3000,2400,-6000,P,'Cobertura'); addFighter(4500,2700,-6500,P,'Cobertura'); addFighter(5200,2200,-7800,P,'Cobertura');
+    let s=seaNear(4000,-10000); M.prim.push(addGround('ship',s[0],s[1],{hp:220,name:T('Corveta Áspide','Corvette Asp'),primary:true}));
+    s=seaNear(s[0]+1300,s[1]+900); M.prim.push(addGround('ship',s[0],s[1],{hp:220,name:T('Corveta Naja','Corvette Cobra'),primary:true}));
+    addFighter(3000,2400,-6000,P,T('Cobertura','Air cover')); addFighter(4500,2700,-6500,P,T('Cobertura','Air cover')); addFighter(5200,2200,-7800,P,T('Cobertura','Air cover'));
   },
-  status(){ return 'Corvetas restantes: '+M.prim.filter(e=>e.alive).length+'/2'; },
+  status(){ return T('Corvetas restantes: ','Corvettes left: ')+M.prim.filter(e=>e.alive).length+'/2'; },
   check(){ return M.prim.every(e=>!e.alive)?'win':null; }}
 ];
 
@@ -1560,21 +1570,21 @@ function startMission(i,rep){
   prevF.set(0,0,-1); P.rotW=0; P.g=1; P.nz=1; P.wr=0; P.wy=0; P.eng=0; P.hum=0; P.vap=0; P.sup=false; for(const t of trails) t.pts.length=0;
   loadNow=rep?REC.load:getLoad(i); ammo=WEAP.map(w=>w.id==='gun'?w.max:loadNow[w.id]||0); flares=20; wIdx=0; for(let k=1;k<WEAP.length;k++) if(ammo[k]>0){ wIdx=k; break; } tgt=null; lockT=0; lastWeapon=null; flyPos=null; hitFlash=0;
   MISSIONS[i].setup();
-  if(!M.base) M.base=addGround('base',0,12500,{team:0,hp:9999,name:'Porto Âmbar'});
+  if(!M.base) M.base=addGround('base',0,12500,{team:0,hp:9999,name:T('Porto Âmbar','Port Amber')});
   // decolagem: avião parado na cabeceira sul da pista, apontado para o norte
   P.rwy=M.base.pos.y+2; P.pos.set(M.base.pos.x,P.rwy+1.9,M.base.pos.z+690); P.speed=0; P.thr=0; P.onGround=true; P.airT=0; P.hdg=0; P.rot=0; P.gear=true; P.gearT=0; P.stall=0;
   camF.set(0,0,-1); camU.set(0,1,0);
   state='play'; paused=false; $('panel').style.display='none'; $('touch').style.display=isTouch?'block':'none';
-  say(MISSIONS[i].type.toUpperCase()+' · '+MISSIONS[i].name); say('Potência no máximo e puxe o manche a '+spdTxt(83)); nextTarget();
+  say(MISSIONS[i].type.toUpperCase()+' · '+MISSIONS[i].name); say(T('Potência no máximo e puxe o manche a ','Full throttle, then pull the stick at ')+spdTxt(83)); nextTarget();
 }
 
 /* ---------- entrada ---------- */
 const K={};
-let brakeLock=false;                                   // Ctrl+B trava o freio; B segurada freia enquanto estiver pressionada
+let brakeLock=false;                                   // Shift+B trava o freio; B segurada freia enquanto estiver pressionada
 const braking=()=>!!K.brake||brakeLock;
 const KEYMAP={ArrowUp:'down',KeyW:'down',ArrowDown:'upk',KeyS:'upk',ArrowLeft:'left',KeyA:'left',ArrowRight:'rightk',KeyD:'rightk',
   KeyQ:'yawL',KeyE:'yawR',KeyR:'thrUp',Equal:'thrUp',NumpadAdd:'thrUp',KeyF:'thrDown',Minus:'thrDown',NumpadSubtract:'thrDown',Space:'fire',Comma:'zin',Period:'zout',KeyB:'brake'};
-const ACTMAP={Tab:'weapon',KeyG:'gear',KeyT:'target',KeyC:'cam',KeyX:'camB',KeyU:'hud',KeyV:'flare',KeyP:'pause',Escape:'pause'};
+const ACTMAP={Tab:'weapon',KeyG:'gear',KeyT:'target',KeyC:'cam',KeyX:'camB',KeyU:'hud',KeyV:'flare',KeyP:'pause'}; if(!CG) ACTMAP.Escape='pause';
 function action(a){
   if(state!=='play') return;
   if(REP.on&&!REP.app){ if(a==='cam') nextCam(); else if(a==='camB') nextCam(undefined,-1); else if(a==='hud') setHud(!HUDON); else if(a==='pause') repToggle(); return; }   // no replay, os comandos do jogador só mexem na câmera
@@ -1595,10 +1605,10 @@ function toggleHelp(show){
 $('help').addEventListener('click',()=>toggleHelp(false));
 addEventListener('keydown',e=>{
   if(e.code==='KeyH'&&!e.repeat){ toggleHelp(); e.preventDefault(); return; }
-  if(helpOpen){ if(e.code==='Escape') toggleHelp(false); e.preventDefault(); return; }
+  if(helpOpen){ if(!CG&&e.code==='Escape') toggleHelp(false); e.preventDefault(); return; }
   if(REP.on){ repKey(e); return; }
   if(state!=='play') return;
-  if(e.code==='KeyB'&&e.ctrlKey){ if(!e.repeat&&!paused&&P.alive){ brakeLock=!brakeLock; beep(brakeLock?520:700,.05,.04); } e.preventDefault(); return; }
+  if(e.code==='KeyB'&&e.shiftKey){ if(!e.repeat&&!paused&&P.alive){ brakeLock=!brakeLock; beep(brakeLock?520:700,.05,.04); } e.preventDefault(); return; }
   if(KEYMAP[e.code]){ if(!K[KEYMAP[e.code]]&&e.code==='Space') action('fire'); K[KEYMAP[e.code]]=true; e.preventDefault(); }
   else if(ACTMAP[e.code]){ if(!e.repeat) action(ACTMAP[e.code]); e.preventDefault(); }
   else if(/^Digit[1-5]$/.test(e.code)){ nextCam(+e.code.slice(5)-1); }
@@ -1704,8 +1714,8 @@ function updatePlayer(dt){
     const onRwy=Math.abs(P.pos.x-M.base.pos.x)<30&&Math.abs(P.pos.z-M.base.pos.z)<750;
     P.pos.y=(onRwy?P.rwy:ground(P.pos.x,P.pos.z))+1.9+Math.sin(P.rot)*5.4;
     P.vel.copy(fwd).multiplyScalar(P.speed);
-    if(!onRwy&&P.speed>35&&slopeAt(P.pos.x,P.pos.z)>.12) playerDown('Você saiu da pista e bateu no terreno.');
-    if(!onRwy&&H(P.pos.x,P.pos.z)<0) playerDown('Você caiu na água.');
+    if(!onRwy&&P.speed>35&&slopeAt(P.pos.x,P.pos.z)>.12) playerDown(T('Você saiu da pista e bateu no terreno.','You left the runway and hit the terrain.'));
+    if(!onRwy&&H(P.pos.x,P.pos.z)<0) playerDown(T('Você caiu na água.','You crashed into the water.'));
     if(P.speed>84&&P.rot>.1&&P.thr>.5){ P.onGround=false; P.airT=0; P.vy0=5.4*Math.cos(P.rot)*(P.rotW-P.rot)*2.6; }   // vy0: quanto o avião já subia na pista, para a subida não ter degrau
   flameUpd();
     const st=P.mesh.userData.stabs; st[0].rotation.x=st[1].rotation.x=-pitch*.3; P.mesh.userData.strobe.visible=(mTime%1.3)<.07;
@@ -1767,23 +1777,23 @@ function updatePlayer(dt){
   if(P.airT>3){
     // toque no chão: pouso se o trem estiver baixado, o chão for plano e o avião vier devagar, nivelado e descendo suave
     const onRwy=Math.abs(P.pos.x-M.base.pos.x)<30&&Math.abs(P.pos.z-M.base.pos.z)<750, surf=onRwy?P.rwy:ground(P.pos.x,P.pos.z);
-    if(!onRwy&&treeHit(P.pos)) playerDown('Você bateu nas árvores.');
+    if(!onRwy&&treeHit(P.pos)) playerDown(T('Você bateu nas árvores.','You hit the trees.'));
     else if(P.pos.y<surf+(P.gearT<.05?1.95:3.2)){
       const sink=-P.vel.y, bank=Math.abs(right.y), wet=!onRwy&&H(P.pos.x,P.pos.z)<0;
       let why=null;
-      if(wet) why='Você caiu na água.';
-      else if(P.gearT>=.05) why=fwd.y<-.25?'Você colidiu com o terreno.':(P.gearT<.95?'O trem ainda não estava travado embaixo.':'Pouso de barriga: o trem estava recolhido.');
-      else if(!onRwy&&slopeAt(P.pos.x,P.pos.z)>.1) why='Você colidiu com o terreno.';
-      else if(P.speed>135) why='Pouso rápido demais (acima de '+spdTxt(135)+').';
-      else if(sink>14) why='Pouso duro demais: descida muito forte.';
-      else if(bank>.3||fwd.y<-.22||up.y<.5) why='Pouso torto: avião inclinado demais.';
+      if(wet) why=T('Você caiu na água.','You crashed into the water.');
+      else if(P.gearT>=.05) why=fwd.y<-.25?T('Você colidiu com o terreno.','You crashed into the terrain.'):(P.gearT<.95?T('O trem ainda não estava travado embaixo.','The landing gear was not locked down yet.'):T('Pouso de barriga: o trem estava recolhido.','Belly landing: the gear was up.'));
+      else if(!onRwy&&slopeAt(P.pos.x,P.pos.z)>.1) why=T('Você colidiu com o terreno.','You crashed into the terrain.');
+      else if(P.speed>135) why=T('Pouso rápido demais (acima de ','Landing too fast (above ')+spdTxt(135)+').';
+      else if(sink>14) why=T('Pouso duro demais: descida muito forte.','Hard landing: you came down too fast.');
+      else if(bank>.3||fwd.y<-.22||up.y<.5) why=T('Pouso torto: avião inclinado demais.','Crooked landing: the aircraft was tilted too far.');
       if(why) playerDown(why);
       else{ P.onGround=true; P.hdg=Math.atan2(-fwd.x,-fwd.z); P.rot=clamp(Math.asin(clamp(fwd.y,-1,1)),0,.2); P.rotW=P.rot; P.pos.y=surf+1.9;
         noise(.3,900,.35); }
     }
   }
   const lim=Math.max(Math.abs(P.pos.x),Math.abs(P.pos.z));
-  if(lim>24500) finish(false,'Você abandonou a área de missão.');
+  if(lim>24500) finish(false,T('Você abandonou a área de missão.','You left the mission area.'));
   M.oob=lim>21500;
   // carga G a partir da curva que o avião está de fato fazendo; umidade pela altitude e pela água por perto
   { const om=prevF.angleTo(fwd)/Math.max(dt,1e-3); prevF.copy(fwd);
@@ -1829,7 +1839,7 @@ function updateEnts(dt){
       e.vel.copy(e.dir).multiplyScalar(e.speed); e.pos.addScaledVector(e.vel,dt); orient(e.mesh,e.dir);
       e.cd-=dt;
       if(tg.alive){
-        if(e.cd<=0&&d<3600&&d>650&&ang<.3){ launch(e,tg,ENM,e.dir,'en'); e.cd=11+grnd()*7; if(tg===P){ say('ALERTA: míssil no ar!',true); } }
+        if(e.cd<=0&&d<3600&&d>650&&ang<.3){ launch(e,tg,ENM,e.dir,'en'); e.cd=11+grnd()*7; if(tg===P){ say(T('ALERTA: míssil no ar!','WARNING: missile in the air!'),true); } }
         if(d<750&&ang<.12) damage(tg,(tg===P?9:12)*dt);
       }
     }else if(e.kind==='bomber'||e.kind==='transport'){
@@ -1840,7 +1850,7 @@ function updateEnts(dt){
         const d=e.pos.distanceTo(P.pos), agl=P.pos.y-ground(P.pos.x,P.pos.z);
         if(d<7000&&agl>140){
           _v.copy(P.pos).sub(e.pos).normalize(); _v.y=Math.max(_v.y,.45); _v.normalize();
-          const m=launch(e,P,ENM,_v,'en'); m.pos.y+=20; e.cd=10+grnd()*5; say('ALERTA: lançamento antiaéreo!',true);
+          const m=launch(e,P,ENM,_v,'en'); m.pos.y+=20; e.cd=10+grnd()*5; say(T('ALERTA: lançamento antiaéreo!','WARNING: anti-air launch!'),true);
         }else e.cd=1;
       }
     }
@@ -2024,7 +2034,14 @@ function resize(){
   hudc.width=Wd*DPR; hudc.height=Ht*DPR; U=clamp(Math.min(Wd,Ht)/560,.62,1.35);
 }
 addEventListener('resize',resize); resize();
-const txt=(s,x,y,size,col,al)=>{ hx.font='600 '+Math.round(size*U)+'px ui-monospace,Menlo,Consolas,monospace'; hx.fillStyle=col||C_HUD; hx.textAlign=al||'left'; hx.fillText(s,x,y); };
+const TXMIN=CG?11:0;   // a CrazyGames exige letra de pelo menos 11 px
+const txt=(s,x,y,size,col,al)=>{ hx.font='600 '+Math.max(TXMIN,Math.round(size*U))+'px ui-monospace,Menlo,Consolas,monospace'; hx.fillStyle=col||C_HUD; hx.textAlign=al||'left';
+  if(CG){ const c=hx.strokeStyle, w=hx.lineWidth; hx.strokeStyle='rgba(4,14,10,.75)'; hx.lineWidth=3; hx.lineJoin='round'; hx.strokeText(s,x,y); hx.strokeStyle=c; hx.lineWidth=w; }   // contorno escuro, para ler sobre o céu claro
+  hx.fillText(s,x,y); };
+// dica centralizada; no pacote da CrazyGames, onde a letra tem tamanho mínimo, quebra nos " · " quando não cabe (a última linha fica em y)
+function dica(s,x,y){ const L=[s]; if(CG){ hx.font='600 '+Math.max(TXMIN,Math.round(10*U))+'px ui-monospace,Menlo,Consolas,monospace'; L.length=0; let a='';
+    for(const p of s.split(' · ')){ const n=a?a+' · '+p:p; if(a&&hx.measureText(n).width>Wd-24){ L.push(a); a=p; } else a=n; } L.push(a); }
+  L.forEach((t,i)=>txt(t,x,y-(L.length-1-i)*14,10,'#e6f2ee','center')); }
 const _p=new V3();
 function project(pos){
   _p.copy(pos).applyMatrix4(camera.matrixWorldInverse); const front=_p.z<0, cx=_p.x, cy=_p.y;
@@ -2088,19 +2105,19 @@ function hudPiloto(cx,cy,nav){
       const x=cx+clamp(b,-span,span)*pp, y=hy+8*u, q=5*u; hx.strokeStyle=M.rtb?C_ALLY:C_WARN; hx.beginPath(); hx.moveTo(x,y-q); hx.lineTo(x+q,y); hx.lineTo(x,y+q); hx.lineTo(x-q,y); hx.closePath(); hx.stroke(); hx.strokeStyle=C_H2; }
     // blocos de texto nos cantos de baixo
     const fk=P.fuel/FUEL_MAX, lx=cx-tx, rx2=cx+tx, ty=Ht-(isTouch?150:54)*u;
-    txt('POT '+Math.round(P.thr*100)+'%'+(P.fuel<=0?' APAGADO':P.thr>.9?' PC':'')+(braking()?' FREIO':''),lx,ty,11,P.thr>.9?'#ffb347':C_H2,'left');
-    txt('COMB '+Math.round(P.fuel).toLocaleString('pt-BR')+' kg',lx,ty+16*u,11,fk<.1?C_WARN:fk<.25?'#ffb347':C_H2,'left');
-    txt('TREM '+(P.gearT===0?'BAIXADO':P.gearT===1?'RECOLHIDO':'EM TRÂNSITO'),lx,ty+32*u,10,C_H2,'left');
-    const nv=nav||M.base; if(nv){ txt(nv===M.base?'PORTO ÂMBAR':nv.name,rx2,ty,11,C_H2,'right'); txt('DIST '+distTxt(nv.pos.distanceTo(P.pos)),rx2,ty+16*u,11,C_H2,'right'); }
+    txt(T('POT ','THR ')+Math.round(P.thr*100)+'%'+(P.fuel<=0?T(' APAGADO',' OFF'):P.thr>.9?T(' PC',' AB'):'')+(braking()?T(' FREIO',' BRAKE'):''),lx,ty,11,P.thr>.9?'#ffb347':C_H2,'left');
+    txt(T('COMB ','FUEL ')+Math.round(P.fuel).toLocaleString(LOC)+' kg',lx,ty+16*u,11,fk<.1?C_WARN:fk<.25?'#ffb347':C_H2,'left');
+    txt(T('TREM ','GEAR ')+(P.gearT===0?T('BAIXADO','DOWN'):P.gearT===1?T('RECOLHIDO','UP'):T('EM TRÂNSITO','MOVING')),lx,ty+32*u,10,C_H2,'left');
+    const nv=nav||M.base; if(nv){ txt(nv===M.base?T('PORTO ÂMBAR','PORT AMBER'):nv.name,rx2,ty,11,C_H2,'right'); txt('DIST '+distTxt(nv.pos.distanceTo(P.pos)),rx2,ty+16*u,11,C_H2,'right'); }
     txt(WEAP[wIdx].name+' '+ammo[wIdx]+' · FLR '+flares,rx2,ty+32*u,10,ammo[wIdx]?C_H2:C_WARN,'right'); }
   txt('CAM HUD',Wd-12*u,22*u,9.5,C_H2,'right');
   // mensagens e avisos do jogo
   let my=108*u; for(const m of msgs){ const age=mTime-m.t; if(age>4.5) continue; hx.globalAlpha=clamp(4.5-age,0,1); txt(m.text,cx,my,12,m.warn?C_WARN:C_H2,'center'); my+=16*u; }
   hx.globalAlpha=1;
-  if(M.oob) txt('VOLTE PARA A ÁREA DE MISSÃO',cx,cy-mn*.33,14,C_WARN,'center');
-  if(missiles.some(m=>m.alive&&m.target===P)&&Math.floor(mTime*5)%2===0) txt('▲ MÍSSIL ▲',cx,cy+mn*.27,16,C_WARN,'center');
+  if(M.oob) txt(T('VOLTE PARA A ÁREA DE MISSÃO','RETURN TO THE MISSION AREA'),cx,cy-mn*.33,14,C_WARN,'center');
+  if(missiles.some(m=>m.alive&&m.target===P)&&Math.floor(mTime*5)%2===0) txt(T('▲ MÍSSIL ▲','▲ MISSILE ▲'),cx,cy+mn*.27,16,C_WARN,'center');
   if(flareTTI<FL_WARN&&Math.floor(mTime*10)%2===0) txt(isTouch?'FLARE!':'FLARE!  [V]',cx,cy+mn*.27+24*U,20,C_GND,'center');
-  if(WEAP[wIdx].id==='bomb'&&tgt&&tgt.alive&&!tgt.air&&tgt.team===1&&P.alive) txt(lockT>1?'GBU-32 · TRAVADO · SOLTAR':lockT>0?'GBU-32 · TRAVANDO…':'GBU-32 · fora da zona de lançamento',cx,cy+mn*.2,12,lockT>1?C_WARN:C_GND,'center');
+  if(WEAP[wIdx].id==='bomb'&&tgt&&tgt.alive&&!tgt.air&&tgt.team===1&&P.alive) txt(lockT>1?T('GBU-32 · TRAVADO · SOLTAR','GBU-32 · LOCKED · RELEASE'):lockT>0?T('GBU-32 · TRAVANDO…','GBU-32 · LOCKING…'):T('GBU-32 · fora da zona de lançamento','GBU-32 · outside the release zone'),cx,cy+mn*.2,12,lockT>1?C_WARN:C_GND,'center');
 }
 function drawHUD(mode){
   hx.setTransform(DPR,0,0,DPR,0,0); hx.clearRect(0,0,Wd,Ht);
@@ -2108,7 +2125,7 @@ function drawHUD(mode){
   hx.lineWidth=1.5*U; hx.strokeStyle=C_HUD;
   const cx=Wd/2, cy=Ht/2;
   if(hitFlash>0){ hx.fillStyle='rgba(255,60,40,'+(hitFlash*.5)+')'; hx.fillRect(0,0,Wd,Ht); }
-  const pausa=()=>{ if(paused&&!helpOpen){ hx.fillStyle='rgba(5,12,20,.6)'; hx.fillRect(0,0,Wd,Ht); txt('PAUSA',cx,cy,30,C_HUD,'center'); txt(isTouch?'toque em PAUSA para voltar':'P para voltar',cx,cy+24*U,11,'#e6f2ee','center'); } };
+  const pausa=()=>{ if(paused&&!helpOpen){ hx.fillStyle='rgba(5,12,20,.6)'; hx.fillRect(0,0,Wd,Ht); txt(T('PAUSA','PAUSED'),cx,cy,30,C_HUD,'center'); txt(isTouch?T('toque em PAUSA para voltar','tap PAUSE to resume'):T('P para voltar','P to resume'),cx,cy+24*U,11,'#e6f2ee','center'); } };
   if(!HUDON){ pausa(); return; }   // HUD desligado (tecla U): tela limpa em qualquer câmera
   // horizonte e mira (cockpit e perseguição)
   if((mode<=1||mode===6)&&P.alive){
@@ -2129,8 +2146,8 @@ function drawHUD(mode){
     hx.strokeStyle=col; hx.lineWidth=(e===tgt?2.2:1.2)*U;
     if(e===tgt){
       hx.strokeRect(s.x-r*1.5,s.y-r*1.5,r*3,r*3);
-      if(lockT>1){ hx.beginPath(); hx.moveTo(s.x,s.y-r*2.3); hx.lineTo(s.x+r*2.3,s.y); hx.lineTo(s.x,s.y+r*2.3); hx.lineTo(s.x-r*2.3,s.y); hx.closePath(); hx.stroke(); txt('TRAVADO',s.x,s.y-r*2.6,11,C_WARN,'center'); }
-      else if(lockT>0) txt('TRAVANDO…',s.x,s.y-r*1.9,10,col,'center');
+      if(lockT>1){ hx.beginPath(); hx.moveTo(s.x,s.y-r*2.3); hx.lineTo(s.x+r*2.3,s.y); hx.lineTo(s.x,s.y+r*2.3); hx.lineTo(s.x-r*2.3,s.y); hx.closePath(); hx.stroke(); txt(T('TRAVADO','LOCKED'),s.x,s.y-r*2.6,11,C_WARN,'center'); }
+      else if(lockT>0) txt(T('TRAVANDO…','LOCKING…'),s.x,s.y-r*1.9,10,col,'center');
       txt(distTxt(d),s.x,s.y+r*1.5+12*U,10,col,'center');
     }else{ hx.beginPath(); if(e.air){ hx.arc(s.x,s.y,r*.8,0,7); } else { hx.rect(s.x-r*.7,s.y-r*.7,r*1.4,r*1.4); } hx.stroke();
       if(e.primary||e.team===0) txt(e.team===0?e.name:'◆',s.x,s.y-r-3*U,9,col,'center'); }
@@ -2147,29 +2164,29 @@ function drawHUD(mode){
   if(mode===7){ if(P.alive) hudPiloto(cx,cy,nav); pausa(); return; }
   // velocidade / altitude / rumo
   const sy=cy+4*U, bx=Math.min(Wd*.3,190*U);
-  txt('VEL',cx-bx,sy-18*U,10,C_HUD,'right'); txt(uSpd(P.speed)+'',cx-bx,sy,19,C_HUD,'right'); txt(uSpdL(),cx-bx,sy+13*U,9,C_HUD,'right'); { const gh=ARC&&P.g>1?1+(P.g-1)*8/12:(P.g||1); txt('G '+gh.toFixed(1),cx-bx,sy+30*U,11,gh>6?'#ffb347':C_HUD,'right'); } txt('MACH '+(P.speed/sndSpd(P.pos.y)).toFixed(2),cx-bx,sy+44*U,10,P.speed>sndSpd(P.pos.y)?'#ffb347':C_HUD,'right');   // ARCADE: o HUD mostra o G numa escala até 9, embora o avião puxe até 13
+  txt(T('VEL','SPD'),cx-bx,sy-18*U,10,C_HUD,'right'); txt(uSpd(P.speed)+'',cx-bx,sy,19,C_HUD,'right'); txt(uSpdL(),cx-bx,sy+13*U,9,C_HUD,'right'); { const gh=ARC&&P.g>1?1+(P.g-1)*8/12:(P.g||1); txt('G '+gh.toFixed(1),cx-bx,sy+30*U,11,gh>6?'#ffb347':C_HUD,'right'); } txt('MACH '+(P.speed/sndSpd(P.pos.y)).toFixed(2),cx-bx,sy+44*U,10,P.speed>sndSpd(P.pos.y)?'#ffb347':C_HUD,'right');   // ARCADE: o HUD mostra o G numa escala até 9, embora o avião puxe até 13
   txt('ALT',cx+bx,sy-18*U,10); txt(uAlt(P.pos.y)+'',cx+bx,sy,19); txt(uAltL(),cx+bx,sy+13*U,9);
   if(DEV){ // modo desenvolvimento (Configurações): telemetria do modelo de voo
     const now=performance.now(); if(devLast) devFps+=(1000/Math.max(1,now-devLast)-devFps)*.05; devLast=now;
     if(mTime>devT+.001){ devAcc+=((P.speed-devV)/(mTime-devT)-devAcc)*.1; } devV=P.speed; devT=mTime;
-    const L=['UMID '+Math.round((P.hum||0)*100)+'% · VAP '+(P.vap||0).toFixed(2),'AGL '+altTxt(P.pos.y-ground(P.pos.x,P.pos.z)),'MOTOR '+Math.round((P.eng||0)*100)+'% · MANETE '+Math.round(P.thr*100)+'%','NZ '+(P.nz||1).toFixed(2)+' · ESTOL '+(P.stall||0).toFixed(2)+' · FREIO '+(P.brk||0).toFixed(2),
-      'TREM '+(P.gearT===0?'BAIXADO':P.gearT===1?'RECOLHIDO':(P.gear?'BAIXANDO ':'RECOLHENDO ')+(P.gearT||0).toFixed(2))+(P.onGround?' · CHÃO':''),'X '+Math.round(P.pos.x)+' Y '+Math.round(P.pos.y)+' Z '+Math.round(P.pos.z),'ACEL '+(devAcc*3.6>=0?'+':'')+(devAcc*3.6).toFixed(1)+' km/h/s · ARR. TREM '+(P.ge||0).toFixed(2),'COMB '+Math.round(P.fuel||0)+' kg · '+(P.fuel>0?fuelFlow(P.eng||0):0).toFixed(1)+' kg/s','FPS '+Math.round(devFps)];
+    const L=[T('UMID ','HUMID ')+Math.round((P.hum||0)*100)+T('% · VAP ','% · VAP ')+(P.vap||0).toFixed(2),'AGL '+altTxt(P.pos.y-ground(P.pos.x,P.pos.z)),T('MOTOR ','ENGINE ')+Math.round((P.eng||0)*100)+T('% · MANETE ','% · THROTTLE ')+Math.round(P.thr*100)+'%','NZ '+(P.nz||1).toFixed(2)+T(' · ESTOL ',' · STALL ')+(P.stall||0).toFixed(2)+T(' · FREIO ',' · BRAKE ')+(P.brk||0).toFixed(2),
+      T('TREM ','GEAR ')+(P.gearT===0?T('BAIXADO','DOWN'):P.gearT===1?T('RECOLHIDO','UP'):(P.gear?T('BAIXANDO ','LOWERING '):T('RECOLHENDO ','RAISING '))+(P.gearT||0).toFixed(2))+(P.onGround?T(' · CHÃO',' · GROUND'):''),'X '+Math.round(P.pos.x)+' Y '+Math.round(P.pos.y)+' Z '+Math.round(P.pos.z),T('ACEL ','ACCEL ')+(devAcc*3.6>=0?'+':'')+(devAcc*3.6).toFixed(1)+T(' km/h/s · ARR. TREM ',' km/h/s · GEAR DRAG ')+(P.ge||0).toFixed(2),T('COMB ','FUEL ')+Math.round(P.fuel||0)+' kg · '+(P.fuel>0?fuelFlow(P.eng||0):0).toFixed(1)+' kg/s','FPS '+Math.round(devFps)];
     L.forEach((t,i)=>txt(t,cx+bx,sy+32*U+i*12*U,9,'#ffb347')); }
   let hd=Math.atan2(fwd.x,-fwd.z)*180/Math.PI; if(hd<0) hd+=360;
   const top=isTouch?14*U:16*U;
   txt(('00'+Math.round(hd)%360).slice(-3)+'°',cx,top+12*U,15,C_HUD,'center');
-  txt('POT '+Math.round(P.thr*100)+'%'+(P.fuel<=0?' · MOTOR APAGADO':P.thr>.9?' · PÓS-COMB.':'')+(braking()?' · FREIO':''),cx,top+27*U,10,P.thr>.9?'#ffb347':C_HUD,'center');
+  txt(T('POT ','THR ')+Math.round(P.thr*100)+'%'+(P.fuel<=0?T(' · MOTOR APAGADO',' · ENGINE OFF'):P.thr>.9?T(' · PÓS-COMB.',' · AFTERBURNER'):'')+(braking()?T(' · FREIO',' · BRAKE'):''),cx,top+27*U,10,P.thr>.9?'#ffb347':C_HUD,'center');
   // objetivo, integridade, mensagens
   const mi=MISSIONS[mIndex];
-  txt(mi.free?'Voo livre · pouse em Porto Âmbar para encerrar ('+distTxt(P.pos.distanceTo(M.base.pos))+')':M.rtb?'Objetivo cumprido · pouse em Porto Âmbar ('+distTxt(P.pos.distanceTo(M.base.pos))+')':mi.status(),cx,top+46*U,11,M.rtb&&!mi.free?'#ffb347':'#e6f2ee','center');
+  txt(mi.free?T('Voo livre · pouse em Porto Âmbar para encerrar (','Free flight · land at Port Amber to finish (')+distTxt(P.pos.distanceTo(M.base.pos))+')':M.rtb?T('Objetivo cumprido · pouse em Porto Âmbar (','Objective complete · land at Port Amber (')+distTxt(P.pos.distanceTo(M.base.pos))+')':mi.status(),cx,top+46*U,11,M.rtb&&!mi.free?'#ffb347':'#e6f2ee','center');
   const t=Math.floor(mTime); txt(Math.floor(t/60)+':'+('0'+t%60).slice(-2),cx,top+60*U,10,C_HUD,'center');
   let my=top+82*U;
   for(const m of msgs){ const age=mTime-m.t; if(age>4.5) continue; hx.globalAlpha=clamp(4.5-age,0,1); txt(m.text,cx,my,12,m.warn?C_WARN:C_HUD,'center'); my+=16*U; }
   hx.globalAlpha=1;
-  if(M.oob) txt('VOLTE PARA A ÁREA DE MISSÃO',cx,cy-60*U,14,C_WARN,'center');
-  if(missiles.some(m=>m.alive&&m.target===P)&&Math.floor(mTime*5)%2===0) txt('▲ MÍSSIL ▲',cx,cy+95*U,16,C_WARN,'center');
+  if(M.oob) txt(T('VOLTE PARA A ÁREA DE MISSÃO','RETURN TO THE MISSION AREA'),cx,cy-60*U,14,C_WARN,'center');
+  if(missiles.some(m=>m.alive&&m.target===P)&&Math.floor(mTime*5)%2===0) txt(T('▲ MÍSSIL ▲','▲ MISSILE ▲'),cx,cy+95*U,16,C_WARN,'center');
   if(flareTTI<FL_WARN&&Math.floor(mTime*10)%2===0) txt(isTouch?'FLARE!':'FLARE!  [V]',cx,cy+119*U,20,C_GND,'center');
-  if(WEAP[wIdx].id==='bomb'&&tgt&&tgt.alive&&!tgt.air&&tgt.team===1&&P.alive) txt(lockT>1?'GBU-32 · TRAVADO · SOLTAR':lockT>0?'GBU-32 · TRAVANDO…':'GBU-32 · fora da zona de lançamento',cx,cy-66*U,12,lockT>1?C_WARN:C_GND,'center');
+  if(WEAP[wIdx].id==='bomb'&&tgt&&tgt.alive&&!tgt.air&&tgt.team===1&&P.alive) txt(lockT>1?T('GBU-32 · TRAVADO · SOLTAR','GBU-32 · LOCKED · RELEASE'):lockT>0?T('GBU-32 · TRAVANDO…','GBU-32 · LOCKING…'):T('GBU-32 · fora da zona de lançamento','GBU-32 · outside the release zone'),cx,cy-66*U,12,lockT>1?C_WARN:C_GND,'center');
   // radar (canto superior esquerdo)
   const rr=Math.min(Wd,Ht)*.115+18*U, rx=rr+12*U, ry=rr+12*U, RNG=14000;
   hx.fillStyle='rgba(6,18,14,.55)'; hx.beginPath(); hx.arc(rx,ry,rr,0,7); hx.fill(); hx.stroke();
@@ -2181,74 +2198,74 @@ function drawHUD(mode){
     if(e===tgt){ hx.strokeStyle='#fff'; hx.lineWidth=1; hx.strokeRect(q[0]-5*U,q[1]-5*U,10*U,10*U); hx.strokeStyle=C_HUD; hx.lineWidth=1.5*U; } }
   for(const m of missiles) if(m.alive&&m.kind==='en') blip(m.pos,'#fff',1.5*U);
   hx.fillStyle=C_HUD; hx.beginPath(); hx.moveTo(rx,ry-6*U); hx.lineTo(rx+4*U,ry+4*U); hx.lineTo(rx-4*U,ry+4*U); hx.closePath(); hx.fill();
-  txt(IMP?'7,6 nm':'14 km',rx,ry+rr+13*U,9,C_HUD,'center');
+  txt(IMP?dec('7.6 nm'):'14 km',rx,ry+rr+13*U,9,C_HUD,'center');
   // combustível
   { const iy=ry+rr+22*U, iw=rr*2, fk=clamp(P.fuel/FUEL_MAX,0,1), fc=fk<.1?C_WARN:fk<.25?'#ffb347':C_HUD;
     hx.strokeRect(rx-rr,iy,iw,8*U); hx.fillStyle=fc; hx.fillRect(rx-rr,iy,iw*fk,8*U);
-    txt('COMB '+Math.round(P.fuel).toLocaleString('pt-BR')+' kg',rx-rr,iy+21*U,9,fc); }
+    txt(T('COMB ','FUEL ')+Math.round(P.fuel).toLocaleString(LOC)+' kg',rx-rr,iy+21*U,9,fc); }
   // alvo e armas (canto superior direito)
   const ex=Wd-12*U; let ey=22*U;
   if(tgt&&tgt.alive){ const d=tgt.pos.distanceTo(P.pos);
-    txt('ALVO',ex,ey,9,C_HUD,'right'); ey+=15*U; txt(tgt.name,ex,ey,12,tgt.air?C_WARN:C_GND,'right'); ey+=14*U;
+    txt(T('ALVO','TARGET'),ex,ey,9,C_HUD,'right'); ey+=15*U; txt(tgt.name,ex,ey,12,tgt.air?C_WARN:C_GND,'right'); ey+=14*U;
     txt(distTxt(d)+' · '+Math.max(0,Math.round(tgt.hp/tgt.maxhp*100))+'%',ex,ey,10,C_HUD,'right'); ey+=20*U;
-  }else{ txt('SEM ALVO',ex,ey,10,C_HUD,'right'); ey+=20*U; }
+  }else{ txt(T('SEM ALVO','NO TARGET'),ex,ey,10,C_HUD,'right'); ey+=20*U; }
   for(let i=0;i<WEAP.length;i++){ if(i&&!loadNow[WEAP[i].id]) continue; const on=i===wIdx; hx.globalAlpha=on?1:.5;
     txt((on?'▶ ':'')+WEAP[i].name+'  '+ammo[i],ex,ey,on?11:9.5,ammo[i]?C_HUD:C_WARN,'right'); ey+=14*U; }
   hx.globalAlpha=1; txt('FLARES '+flares,ex,ey+2*U,9.5,C_HUD,'right'); ey+=18*U;
   txt('CAM '+CAMS[mode],ex,ey,9.5,'#e6f2ee','right');
-  if(mode===5&&camMode===5) txt(isTouch?'direita: arraste para girar, pinça = zoom · esquerda: manche':'arraste para girar · roda do mouse ou , e . para zoom',cx,isTouch?cy+128*U:Ht-14*U,10,'#e6f2ee','center');
-  if(!isTouch&&!paused&&mTime<14) txt('H = lista de teclas · arraste o mouse para girar a câmera, roda = zoom',cx,Ht-30*U,10,'#e6f2ee','center');
+  if(mode===5&&camMode===5) dica(isTouch?T('direita: arraste para girar, pinça = zoom · esquerda: manche','right: drag to rotate, pinch = zoom · left: stick'):T('arraste para girar · roda do mouse ou , e . para zoom','drag to rotate · mouse wheel or , and . to zoom'),cx,isTouch?cy+128*U:Ht-14*U);
+  if(!isTouch&&!paused&&mTime<14) dica(T('H = lista de teclas · arraste o mouse para girar a câmera, roda = zoom','H = key list · drag the mouse to rotate the camera, wheel = zoom'),cx,Ht-30*U);
   pausa();
 }
 
 /* ---------- telas ---------- */
 const card=$('card');
 function show(html){ card.innerHTML=html; $('panel').style.display='flex'; $('touch').style.display='none'; card.scrollTop=0; }
-const KEYS='<div class="keys"><b>W S / ↑ ↓</b><span>arfagem (S ou ↓ puxa o nariz)</span><b>A D / ← →</b><span>rolagem</span><b>Q E</b><span>leme</span><b>R F / + −</b><span>potência + / − (acima de 90% liga o pós-combustor)</span><b>B</b><span>freio aerodinâmico e de roda enquanto segurar · Ctrl+B trava e destrava</span><b>6 7 8 9 / 0</b><span>potência direto em 60, 70, 80, 90% / 0%</span>'+
- '<b>Espaço</b><span>disparar</span><b>Tab</b><span>trocar arma</span><b>T</b><span>próximo alvo</span><b>C / X</b><span>próxima câmera / câmera anterior</span><b>1–5</b><span>câmera direta (na Órbita: arrastar gira; roda, vírgula ou ponto dá zoom)</span><b>U</b><span>mostrar ou esconder o HUD</span><b>V</b><span>flares</span><b>G</b><span>trem de pouso (recolher e baixar)</span><b>P</b><span>pausa</span><b>H</b><span>mostrar ou fechar esta lista de teclas</span><b>Mouse</b><span>arrastar gira a câmera em volta do avião, roda dá zoom, duplo clique centraliza</span><b>Replay</b><span>Espaço pausa · ← → voltam e avançam 10 s · ↑ ↓ velocidade · C X 1–5 câmeras · 6 câmera de rota (de trás e de longe, roda muda a distância) · L câmera livre (roda aproxima e afasta, arrastar gira, botão direito ou Shift+arrastar desloca, duplo clique no terreno leva a câmera para lá olhando o avião, W A S D andam, R F sobem e descem) · Esc sai</span></div>';
+const KEYS='<div class="keys"><b>W S / ↑ ↓</b><span>'+T('arfagem (S ou ↓ puxa o nariz)','pitch (S or ↓ pulls the nose up)')+'</span><b>A D / ← →</b><span>'+T('rolagem','roll')+'</span><b>Q E</b><span>'+T('leme','rudder')+'</span><b>R F / + −</b><span>'+T('potência + / − (acima de 90% liga o pós-combustor)','throttle + / − (above 90% lights the afterburner)')+'</span><b>B</b><span>'+T('freio aerodinâmico e de roda enquanto segurar · Shift+B trava e destrava','air and wheel brake while held · Shift+B locks and unlocks')+'</span><b>6 7 8 9 / 0</b><span>'+T('potência direto em 60, 70, 80, 90% / 0%','throttle straight to 60, 70, 80, 90% / 0%')+'</span>'+
+ '<b>'+T('Espaço','Space')+'</b><span>'+T('disparar','fire')+'</span><b>Tab</b><span>'+T('trocar arma','switch weapon')+'</span><b>T</b><span>'+T('próximo alvo','next target')+'</span><b>C / X</b><span>'+T('próxima câmera / câmera anterior','next / previous camera')+'</span><b>1–5</b><span>'+T('câmera direta (na Órbita: arrastar gira; roda, vírgula ou ponto dá zoom)','direct camera (in Orbit: drag rotates; wheel, comma or period zooms)')+'</span><b>U</b><span>'+T('mostrar ou esconder o HUD','show or hide the HUD')+'</span><b>V</b><span>flares</span><b>G</b><span>'+T('trem de pouso (recolher e baixar)','landing gear (raise and lower)')+'</span><b>P</b><span>'+T('pausa','pause')+'</span><b>H</b><span>'+T('mostrar ou fechar esta lista de teclas','show or close this key list')+'</span><b>Mouse</b><span>'+T('arrastar gira a câmera em volta do avião, roda dá zoom, duplo clique centraliza','drag rotates the camera around the aircraft, wheel zooms, double-click recenters')+'</span><b>Replay</b><span>'+T('Espaço pausa · ← → voltam e avançam 10 s · ↑ ↓ velocidade · C X 1–5 câmeras · 6 câmera de rota (de trás e de longe, roda muda a distância) · L câmera livre (roda aproxima e afasta, arrastar gira, botão direito ou Shift+arrastar desloca, duplo clique no terreno leva a câmera para lá olhando o avião, W A S D andam, R F sobem e descem)','Space pauses · ← → jump back and forward 10 s · ↑ ↓ speed · C X 1–5 cameras · 6 trail camera (from behind and far away, wheel changes distance) · L free camera (wheel moves in and out, drag rotates, right button or Shift+drag pans, double-click the terrain sends the camera there watching the aircraft, W A S D move, R F go up and down)')+(CG?'':T(' · Esc sai',' · Esc exits'))+'</span></div>';
 function setPause(v){
   paused=v;
-  if(v){ card.innerHTML='<h2>PAUSA</h2><p>'+MISSIONS[mIndex].name+'</p><button class="go" data-resume="1">CONTINUAR</button><button class="go ghost" data-go="'+mIndex+'">REINICIAR</button>'+(REC&&REC.dt.length?'<button class="go ghost" data-rep="1">REPLAY</button>':'')+'<button class="go ghost" data-menu="1">SAIR PARA O MENU</button>'+unitsHTML();
+  if(v){ card.innerHTML='<h2>'+T('PAUSA','PAUSED')+'</h2><p>'+MISSIONS[mIndex].name+'</p><button class="go" data-resume="1">'+T('CONTINUAR','RESUME')+'</button><button class="go ghost" data-go="'+mIndex+'">'+T('REINICIAR','RESTART')+'</button>'+(REC&&REC.dt.length?'<button class="go ghost" data-rep="1">REPLAY</button>':'')+'<button class="go ghost" data-menu="1">'+T('SAIR PARA O MENU','QUIT TO MENU')+'</button>'+unitsHTML();
     $('panel').style.display='flex'; $('touch').style.display='none'; }
   else{ $('panel').style.display='none'; $('touch').style.display=isTouch?'block':'none'; }
 }
 function menu(){
   state='menu'; paused=false;
-  let h='<h1>CÉU DE AÇO</h1><div class="sub">combate aéreo arcade · jogo original para navegador</div>';
-  MISSIONS.forEach((m,i)=>{ h+='<button class="mbtn" data-m="'+i+'"'+(i>unlocked?' disabled':'')+'><b>'+(i+1)+' · '+m.name+'</b><small>'+m.type+(i>unlocked?' · bloqueada':'')+'</small></button>'; });
-  h+='<p style="font-size:11px;opacity:.6;margin-top:12px">Modelo 3D do caça: “F22 RAPTOR”, por sxnneh (Sketchfab), licença Sketchfab Standard. Bomba: “US Navy GBU-32 JDAM guided bomb (War Thunder)”, por KojfDiscord (Sketchfab), CC-BY 4.0.</p><details id="cfg"><summary>Configurações</summary>'+unitsHTML()+'</details><details><summary>Controles</summary>'+(isTouch?'<p>Toque e arraste em qualquer área livre da tela para pilotar: onde o dedo encosta vira o centro do manche (arraste para baixo para subir). A manete fica à esquerda: para cima acelera, e o topo laranja liga o pós-combustor. Botões à direita: FOGO, FREIO (segure para frear no ar e no chão), ARMA, ALVO, CÂM, FLARE e TREM (recolhe o trem depois da decolagem e baixa para pousar). Na câmera Órbita, a metade direita da tela gira em volta do avião (pinça aproxima) e a esquerda continua sendo o manche. Fica melhor com o aparelho deitado.</p>':'')+KEYS+'</details>';
+  let h='<h1>'+T('CÉU DE AÇO','STEEL SKY')+'</h1><div class="sub">'+T('combate aéreo arcade · jogo original para navegador','arcade air combat · original browser game')+'</div>';
+  MISSIONS.forEach((m,i)=>{ h+='<button class="mbtn" data-m="'+i+'"'+(i>unlocked?' disabled':'')+'><b>'+(i+1)+' · '+m.name+'</b><small>'+m.type+(i>unlocked?T(' · bloqueada',' · locked'):'')+'</small></button>'; });
+  h+='<p style="font-size:11px;opacity:.6;margin-top:12px">'+T('Modelo 3D do caça: “F22 RAPTOR”, por sxnneh (Sketchfab), licença Sketchfab Standard.','Fighter 3D model: “F22 RAPTOR” by sxnneh (Sketchfab), Sketchfab Standard license.')+(CG?'':T(' Bomba: “US Navy GBU-32 JDAM guided bomb (War Thunder)”, por KojfDiscord (Sketchfab), CC-BY 4.0.',' Bomb: “US Navy GBU-32 JDAM guided bomb (War Thunder)” by KojfDiscord (Sketchfab), CC-BY 4.0.'))+'</p><details id="cfg"><summary>'+T('Configurações','Settings')+'</summary>'+langHTML()+unitsHTML()+'</details><details><summary>'+T('Controles','Controls')+'</summary>'+(isTouch?'<p>'+T('Toque e arraste em qualquer área livre da tela para pilotar: onde o dedo encosta vira o centro do manche (arraste para baixo para subir). A manete fica à esquerda: para cima acelera, e o topo laranja liga o pós-combustor. Botões à direita: FOGO, FREIO (segure para frear no ar e no chão), ARMA, ALVO, CÂM, FLARE e TREM (recolhe o trem depois da decolagem e baixa para pousar). Na câmera Órbita, a metade direita da tela gira em volta do avião (pinça aproxima) e a esquerda continua sendo o manche. Fica melhor com o aparelho deitado.','Touch and drag anywhere on the free screen area to fly: the point you touch becomes the stick center (drag down to climb). The throttle is on the left: up is faster, and the orange top turns on the afterburner. Buttons on the right: FIRE, BRAKE (hold to slow down in the air and on the ground), WEAPON, TARGET, CAM, FLARE and GEAR (raise it after takeoff, lower it to land). In the Orbit camera, the right half of the screen rotates around the aircraft (pinch to zoom) and the left half is still the stick. Best played in landscape.')+'</p>':'')+KEYS+'</details>';
   show(h);
 }
 function briefing(i){
   const m=MISSIONS[i]; state='brief';
-  show('<div class="sub">MISSÃO '+(i+1)+' · '+m.type.toUpperCase()+'</div><h2>'+m.name+'</h2><p>'+m.brief+'</p><ul>'+m.goals.map(g=>'<li>'+g+'</li>').join('')+'<li>Voltar e pousar em Porto Âmbar: a missão só termina com o avião parado na base</li></ul>'+
-   '<p style="opacity:.8">Trave o alvo (ALVO), mantenha-o perto do nariz até aparecer TRAVADO e dispare. Mísseis VESPA e LANÇA só travam em alvos aéreos; o ARPÃO, só em alvos de superfície.</p>'+
-   '<p><b style="color:var(--hud)">Armamento:</b> '+ldTxt(getLoad(i))+' · canhão</p>'+
-   '<button class="go" data-go="'+i+'">DECOLAR</button><button class="go ghost" data-arm="'+i+'">ARMAMENTO</button><button class="go ghost" data-menu="1">VOLTAR</button>');
+  show('<div class="sub">'+T('MISSÃO ','MISSION ')+(i+1)+' · '+m.type.toUpperCase()+'</div><h2>'+m.name+'</h2><p>'+m.brief+'</p><ul>'+m.goals.map(g=>'<li>'+g+'</li>').join('')+'<li>'+T('Voltar e pousar em Porto Âmbar: a missão só termina com o avião parado na base','Return and land at Port Amber: the mission only ends once the aircraft has stopped at the base')+'</li></ul>'+
+   '<p style="opacity:.8">'+T('Trave o alvo (ALVO), mantenha-o perto do nariz até aparecer TRAVADO e dispare. Mísseis VESPA e LANÇA só travam em alvos aéreos; o ARPÃO, só em alvos de superfície.','Select a target (TARGET), keep it near the nose until LOCKED appears, then fire. WASP and LANCE missiles only lock on air targets; PIKE only on surface targets.')+'</p>'+
+   '<p><b style="color:var(--hud)">'+T('Armamento:','Weapons:')+'</b> '+ldTxt(getLoad(i))+T(' · canhão',' · cannon')+'</p>'+
+   '<button class="go" data-go="'+i+'">'+T('DECOLAR','TAKE OFF')+'</button><button class="go ghost" data-arm="'+i+'">'+T('ARMAMENTO','WEAPONS')+'</button><button class="go ghost" data-menu="1">'+T('VOLTAR','BACK')+'</button>');
 }
 // Tela de armamento: − e + por arma, medidor de espaços do compartimento principal e três cargas prontas
 let armI=0;
 function armory(i,keep){
   armI=i; const m=MISSIONS[i], l=getLoad(i), used=ldUsed(l), rec=ldRec(i), sc=keep?card.scrollTop:0;
   const row=(id,n,d)=>{ const up=Object.assign({},l); up[id]++; return '<div class="arm"><span><b>'+n+'</b><small>'+d+'</small></span><button data-ld="'+id+',-1"'+(l[id]>0?'':' disabled')+'>−</button><b>'+l[id]+'</b><button data-ld="'+id+',1"'+(ldOk(up)?'':' disabled')+'>+</button></div>'; };
-  let h='<div class="sub">MISSÃO '+(i+1)+' · ARMAMENTO</div><h2>'+m.name+'</h2><p style="opacity:.8">As armas vão dentro da fuselagem: só se leva o que cabe nos compartimentos. Cada bomba ou míssil ar-solo ocupa o lugar de dois mísseis de médio alcance.</p>';
-  h+='<p style="margin:12px 0 2px"><b style="color:var(--hud)">Compartimentos laterais</b> · '+l.ir+'/'+LD_SIDE+'</p>'+row('ir','VESPA','míssil ar-ar de curto alcance · 1 por lado');
-  h+='<p style="margin:12px 0 2px"><b style="color:var(--hud)">Compartimento principal</b> · '+used+'/'+LD_MAIN+' espaços</p><div class="slots">'; for(let k=0;k<LD_MAIN;k++) h+='<i'+(k<used?' class="on"':'')+'></i>'; h+='</div>';
+  let h='<div class="sub">'+T('MISSÃO ','MISSION ')+(i+1)+' · '+T('ARMAMENTO','WEAPONS')+'</div><h2>'+m.name+'</h2><p style="opacity:.8">'+T('As armas vão dentro da fuselagem: só se leva o que cabe nos compartimentos. Cada bomba ou míssil ar-solo ocupa o lugar de dois mísseis de médio alcance.','Weapons are carried inside the fuselage: you can only take what fits in the bays. Each bomb or air-to-ground missile takes the space of two medium-range missiles.')+'</p>';
+  h+='<p style="margin:12px 0 2px"><b style="color:var(--hud)">'+T('Compartimentos laterais','Side bays')+'</b> · '+l.ir+'/'+LD_SIDE+'</p>'+row('ir',T('VESPA','WASP'),T('míssil ar-ar de curto alcance · 1 por lado','short-range air-to-air missile · 1 per side'));
+  h+='<p style="margin:12px 0 2px"><b style="color:var(--hud)">'+T('Compartimento principal','Main bay')+'</b> · '+used+'/'+LD_MAIN+T(' espaços',' slots')+'</p><div class="slots">'; for(let k=0;k<LD_MAIN;k++) h+='<i'+(k<used?' class="on"':'')+'></i>'; h+='</div>';
   for(const r of LD_ROWS) h+=row(r.id,r.n,r.d);
-  h+='<p style="margin:12px 0 2px"><b style="color:var(--hud)">Cargas prontas</b></p>';
-  LD_PRE.forEach((p,k)=>{ h+='<button class="mbtn" data-pre="'+k+'"><b>'+p.n+'</b><small>'+p.d+' + 2 VESPA'+(k===rec?' · recomendada para esta missão':'')+'</small></button>'; });
-  h+='<p style="font-size:12px;opacity:.7">Canhão: 480 tiros, sempre a bordo. Não há como rearmar em voo.</p><button class="go" data-go="'+i+'">DECOLAR</button><button class="go ghost" data-brief="'+i+'">VOLTAR AO BRIEFING</button>';
+  h+='<p style="margin:12px 0 2px"><b style="color:var(--hud)">'+T('Cargas prontas','Preset loadouts')+'</b></p>';
+  LD_PRE.forEach((p,k)=>{ h+='<button class="mbtn" data-pre="'+k+'"><b>'+p.n+'</b><small>'+p.d+T(' + 2 VESPA',' + 2 WASP')+(k===rec?T(' · recomendada para esta missão',' · recommended for this mission'):'')+'</small></button>'; });
+  h+='<p style="font-size:12px;opacity:.7">'+T('Canhão: 480 tiros, sempre a bordo. Não há como rearmar em voo.','Cannon: 480 rounds, always on board. You cannot rearm in flight.')+'</p><button class="go" data-go="'+i+'">'+T('DECOLAR','TAKE OFF')+'</button><button class="go ghost" data-brief="'+i+'">'+T('VOLTAR AO BRIEFING','BACK TO BRIEFING')+'</button>';
   show(h); card.scrollTop=sc;
 }
 function debrief(){
   state='end'; const r=endRes, t=Math.floor(mTime);
   if(r.win&&mIndex+1>unlocked){ unlocked=Math.min(mIndex+1,MISSIONS.length-1); try{localStorage.setItem('ceudeaco_fase_v2',unlocked);}catch(e){} }
-  let h='<div class="sub">'+MISSIONS[mIndex].name.toUpperCase()+'</div><h2 style="color:'+(r.win?'var(--hud)':'var(--warn)')+'">'+(r.win?'MISSÃO CUMPRIDA':'MISSÃO FRACASSADA')+'</h2>';
+  let h='<div class="sub">'+MISSIONS[mIndex].name.toUpperCase()+'</div><h2 style="color:'+(r.win?'var(--hud)':'var(--warn)')+'">'+(r.win?T('MISSÃO CUMPRIDA','MISSION COMPLETE'):T('MISSÃO FRACASSADA','MISSION FAILED'))+'</h2>';
   if(r.why) h+='<p>'+r.why+'</p>';
-  h+='<div class="stat"><span>Tempo de voo</span><b>'+Math.floor(t/60)+':'+('0'+t%60).slice(-2)+'</b><span>Alvos destruídos</span><b>'+stats.kills+'</b><span>Disparos</span><b>'+stats.shots+'</b><span>Combustível</span><b>'+Math.round(P.fuel).toLocaleString('pt-BR')+' kg</b></div>';
-  if(r.win&&mIndex<MISSIONS.length-1) h+='<button class="go" data-brief="'+(mIndex+1)+'">PRÓXIMA MISSÃO</button>';
-  else if(r.win) h+='<p>Campanha concluída. Bom voo, piloto.</p>';
-  h+='<button class="go '+(r.win?'ghost':'')+'" data-go="'+mIndex+'">REPETIR</button>'+(REC&&REC.dt.length?'<button class="go ghost" data-rep="1">REPLAY</button>':'')+'<button class="go ghost" data-menu="1">MENU</button>';
+  h+='<div class="stat"><span>'+T('Tempo de voo','Flight time')+'</span><b>'+Math.floor(t/60)+':'+('0'+t%60).slice(-2)+'</b><span>'+T('Alvos destruídos','Targets destroyed')+'</span><b>'+stats.kills+'</b><span>'+T('Disparos','Shots fired')+'</span><b>'+stats.shots+'</b><span>'+T('Combustível','Fuel')+'</span><b>'+Math.round(P.fuel).toLocaleString(LOC)+' kg</b></div>';
+  if(r.win&&mIndex<MISSIONS.length-1) h+='<button class="go" data-brief="'+(mIndex+1)+'">'+T('PRÓXIMA MISSÃO','NEXT MISSION')+'</button>';
+  else if(r.win) h+='<p>'+T('Campanha concluída. Bom voo, piloto.','Campaign complete. Well flown, pilot.')+'</p>';
+  h+='<button class="go '+(r.win?'ghost':'')+'" data-go="'+mIndex+'">'+T('REPETIR','RETRY')+'</button>'+(REC&&REC.dt.length?'<button class="go ghost" data-rep="1">REPLAY</button>':'')+'<button class="go ghost" data-menu="1">MENU</button>';
   show(h);
 }
 card.addEventListener('click',e=>{
@@ -2259,6 +2276,7 @@ card.addEventListener('click',e=>{
   else if(b.dataset.m!==undefined) briefing(+b.dataset.m);
   else if(b.dataset.brief!==undefined) briefing(+b.dataset.brief);
   else if(b.dataset.go!==undefined) startMission(+b.dataset.go);
+  else if(b.dataset.lang) setLang(b.dataset.lang);
   else if(b.dataset.unit||b.dataset.dev||b.dataset.voo){ if(b.dataset.dev) setDev(!DEV); else if(b.dataset.voo) setArc(b.dataset.voo==='arc'); else setUnits(b.dataset.unit==='imp'); if(state==='play') setPause(true); else { menu(); const c=$('cfg'); if(c) c.open=true; } }
   else if(b.dataset.resume) setPause(false);
   else if(b.dataset.rep) repStart();
@@ -2318,19 +2336,19 @@ function repLeave(){
   if(camMode>=8) camMode=camPrev; lookA=lookP=0; lookZ=1;
   if(REP.ret==='end'){ ARC=REP.arc0; brakeLock=false; state='end'; show(REP.card0); }   // replay aberto no fim da missão: volta para a tela de resultado
   else{ if(Math.abs(P.pos.x+P.pos.y+P.pos.z-REP.chk0)>1e-6) REP.bad=true; setPause(true);
-    if(REP.bad) card.insertAdjacentHTML('afterbegin','<p style="color:var(--warn)">O replay não reproduziu a partida com exatidão; a posição do avião pode ter mudado um pouco.</p>'); }
+    if(REP.bad) card.insertAdjacentHTML('afterbegin','<p style="color:var(--warn)">'+T('O replay não reproduziu a partida com exatidão; a posição do avião pode ter mudado um pouco.','The replay did not reproduce the flight exactly; the aircraft position may have shifted slightly.')+'</p>'); }
 }
 function repSync(){
   const n=REC.dt.length, f=t=>{ t=Math.floor(t); return Math.floor(t/60)+':'+('0'+t%60).slice(-2); }, r=$('repT'), set=(id,v)=>{ const e=$(id); if(e.textContent!==v) e.textContent=v; };
   if(+r.max!==n) r.max=n; if(REP.seek===null&&+r.value!==REP.i) r.value=REP.i;
-  set('repL',f(repNow())+' / '+f(repDur())); set('repP',REP.paused||REP.i>=n?'▶':'❚❚'); set('repS',String(REP.speed).replace('.',',')+'×');
+  set('repL',f(repNow())+' / '+f(repDur())); set('repP',REP.paused||REP.i>=n?'▶':'❚❚'); set('repS',dec(String(REP.speed))+'×');
 }
 function repHud(){
   const cx=Wd/2, y=Ht-($('rep').offsetHeight||53)-13;   // logo acima da barra, que pode quebrar em duas linhas em tela estreita
-  txt(REP.leave?'VOLTANDO PARA A MISSÃO…':REP.seek!==null?'POSICIONANDO…':REP.i>=REC.dt.length?'REPLAY · FIM DA GRAVAÇÃO':REP.paused?'REPLAY · PAUSADO':'REPLAY'+(REP.speed!==1?' · '+String(REP.speed).replace('.',',')+'×':''),cx,y,13,'#ffb347','center');
-  if(camMode===8) txt(isTouch?'livre: 1 dedo gira · pinça = zoom · 2 dedos deslocam · 2 toques no terreno: ir para lá':'câmera livre: roda aproxima e afasta · arrastar gira · botão direito ou Shift+arrastar desloca · duplo clique no terreno: ir para lá, olhando o avião',cx,y-16*U,10,'#e6f2ee','center');
-  if(camMode===9) txt(isTouch?'rota: pinça muda a distância · 1 dedo gira':'câmera de rota: roda muda a distância · arrastar gira · duplo clique centraliza',cx,y-16*U,10,'#e6f2ee','center');
-  if(REP.bad) txt('o replay divergiu da partida original',cx,y-32*U,10,C_WARN,'center');
+  txt(REP.leave?T('VOLTANDO PARA A MISSÃO…','RETURNING TO THE MISSION…'):REP.seek!==null?T('POSICIONANDO…','SEEKING…'):REP.i>=REC.dt.length?T('REPLAY · FIM DA GRAVAÇÃO','REPLAY · END OF RECORDING'):REP.paused?T('REPLAY · PAUSADO','REPLAY · PAUSED'):'REPLAY'+(REP.speed!==1?' · '+dec(String(REP.speed))+'×':''),cx,y,13,'#ffb347','center');
+  if(camMode===8) dica(isTouch?T('livre: 1 dedo gira · pinça = zoom · 2 dedos deslocam · 2 toques no terreno: ir para lá','free: 1 finger rotates · pinch = zoom · 2 fingers pan · double-tap the terrain: go there'):T('câmera livre: roda aproxima e afasta · arrastar gira · botão direito ou Shift+arrastar desloca · duplo clique no terreno: ir para lá, olhando o avião','free camera: wheel moves in and out · drag rotates · right button or Shift+drag pans · double-click the terrain: go there, watching the aircraft'),cx,y-16*U);
+  if(camMode===9) dica(isTouch?T('rota: pinça muda a distância · 1 dedo gira','trail: pinch changes distance · 1 finger rotates'):T('câmera de rota: roda muda a distância · arrastar gira · duplo clique centraliza','trail camera: wheel changes distance · drag rotates · double-click recenters'),cx,y-16*U);
+  if(REP.bad) txt(T('o replay divergiu da partida original','the replay diverged from the original flight'),cx,y-(CG?64:32)*U,10,C_WARN,'center');
   if(camMode>=8&&P.alive){                                                                  // marca o avião, que de longe vira um ponto
     const s=project(P.pos), dm=camera.position.distanceTo(P.pos);
     if(s.on&&dm>250){ const r=9*U; hx.strokeStyle='#ffb347'; hx.lineWidth=1.5; hx.beginPath(); hx.arc(s.x,s.y,r,0,6.2832); hx.stroke(); txt(distTxt(dm),s.x,s.y-r-5*U,10,'#ffb347','center'); }
@@ -2338,7 +2356,7 @@ function repHud(){
 }
 function repKey(e){
   const c=e.code; let ok=true; if(REP.leave){ e.preventDefault(); return; }
-  if(c==='Space'||c==='KeyP'){ if(!e.repeat) repToggle(); } else if(c==='Escape') repExit();
+  if(c==='Space'||c==='KeyP'){ if(!e.repeat) repToggle(); } else if(!CG&&c==='Escape') repExit();
   else if(c==='ArrowLeft'){ if(!e.repeat) repSeek(repAt(repNow()-10)); } else if(c==='ArrowRight'){ if(!e.repeat) repSeek(repAt(repNow()+10)); }
   else if(c==='ArrowUp') repSpeed(1); else if(c==='ArrowDown') repSpeed(-1);
   else if(c==='KeyC') nextCam(); else if(c==='KeyX') nextCam(undefined,-1); else if(c==='KeyL') nextCam(8); else if(c==='KeyU') setHud(!HUDON);
@@ -2363,13 +2381,15 @@ function simFrame(dt){   // um quadro da simulação (ao vivo ou refeito pelo re
     updateEnts(dt); updateProjectiles(dt);
     if(!P.onGround&&P.airT>6) M.flew=true;
     if(!endRes){
-      if(!M.rtb){ const r=mi.check(); if(r==='win'){ M.rtb=true; say('OBJETIVO CUMPRIDO'); say('Volte e pouse em Porto Âmbar'); beep(880,.15,.05); } else if(r) finish(false,r[1]); }
+      if(!M.rtb){ const r=mi.check(); if(r==='win'){ M.rtb=true; say(T('OBJETIVO CUMPRIDO','OBJECTIVE COMPLETE')); say(T('Volte e pouse em Porto Âmbar','Return and land at Port Amber')); beep(880,.15,.05); } else if(r) finish(false,r[1]); }
       else if(M.flew&&P.onGround&&P.speed<2&&P.pos.distanceTo(M.base.pos)<1100) finish(true);        // missão cumprida só com o avião parado na base
     }
     else { endT-=dt; if(endT<=0&&!REP.on) debrief(); }
   }
 }
+let cgOn=false;   // último aviso dado à CrazyGames: true = jogando
 function step(dt){
+  if(CG){ const on=state==='play'&&!paused&&!REP.on; if(on!==cgOn){ cgOn=on; CG.play(on); } }
   if(REP.on) repStep(dt); else if(state==='play'&&!paused){ recFrame(dt); simFrame(dt); }
   { const w=state==='play'&&flareTTI<FL_WARN&&Math.floor(mTime*10)%2===0, b=$('flareBtn'); if(b.classList.contains('warn')!==w) b.classList.toggle('warn',w); }   // botão FLARE pisca durante o alarme
   const mode=updateCamera(state==='play'&&paused&&!REP.on?0:dt);
@@ -2386,7 +2406,7 @@ function loop(now){ const dt=Math.min(.05,(now-last)/1000); last=now; step(dt); 
 P.pos.set(0,ground(0,6000)+700,6000); menu();
 if(!window.__noLoop) requestAnimationFrame(loop);
 window.__dbg={camera,renderer,scene,skyDome,SUN,seaMat,H};
-window.__game={rep:{start:repStart,exit:repExit,seek:repSeek,toggle:repToggle,st:()=>REP,rec:()=>REC},BAY,bayQ:()=>bayQ.length,missiles:()=>missiles,audio:()=>A&&{wnd:A.wnd,rpm:A.rpm,ab:A.ab,dop:A.dop,g:A.g,st:AC.state,cone:A.cone,sup:A.sup,booms:A.booms||0},boom,emit,kill,step,startMission,P,state:()=>state,ents:()=>ents,action,K,set:(o)=>{ if(o.cam!==undefined) camMode=o.cam; if(o.w!==undefined) wIdx=o.w; if(o.orb){ orbA=o.orb[0]; orbP=o.orb[1]; orbD=o.orb[2]; orbAuto=false; } },info:()=>({state,mTime,hp:P.hp,tgt:tgt&&tgt.name,lockT,ammo,end:endRes,alive:ents.filter(e=>e.alive).length})};
+window.__game={rep:{start:repStart,exit:repExit,seek:repSeek,toggle:repToggle,st:()=>REP,rec:()=>REC},BAY,bayQ:()=>bayQ.length,missiles:()=>missiles,audio:()=>A&&{wnd:A.wnd,rpm:A.rpm,ab:A.ab,dop:A.dop,g:A.g,st:AC.state,cone:A.cone,sup:A.sup,booms:A.booms||0},boom,emit,kill,step,startMission,P,state:()=>state,ents:()=>ents,action,K,set:(o)=>{ if(o.cam!==undefined) camMode=o.cam; if(o.w!==undefined) wIdx=o.w; if(o.orb){ orbA=o.orb[0]; orbP=o.orb[1]; orbD=o.orb[2]; orbAuto=false; } },info:()=>({state,paused,brakeLock,mTime,hp:P.hp,tgt:tgt&&tgt.name,lockT,ammo,end:endRes,alive:ents.filter(e=>e.alive).length})};
 </script>
 </body>
 </html>

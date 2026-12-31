@@ -10,7 +10,7 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 ## Convenções
 - Eixos: Y para cima, frente = −Z, direita = +X. Unidades em metros e m/s.
 - Estado do jogador: objeto `P` (pos, q, speed, thr, eng, nz, gear, gearT, onGround, airT, stall...). `P.q` é o próprio quaternion da malha.
-- Idioma do jogo e dos comentários: português do Brasil.
+- Comentários em português do Brasil. O jogo tem português e inglês: todo texto visível passa por `T('português','English')`; no HTML fixo, atributo `data-en`. Nenhuma lógica pode depender do texto. Trocar o idioma recarrega a página.
 - Manter um arquivo só; preferir mudanças pequenas e testadas.
 
 ## Onde fica cada coisa em index.html
@@ -23,8 +23,15 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 - Flares: `dropFlares()`, alarme a 1,5 s do impacto em `flareAlarm()` (`FL_WARN`, `FL_WIN`). Trava da GBU-32: `bombReach()` simula a queda guiada e tem de acompanhar as contas da bomba em `updateProjectiles()`.
 - Armamento: escolhido no briefing (`armory()`), limitado pelos compartimentos (`LD_MAIN`, `LD_SIDE`, `LD_COST`, cargas prontas em `LD_PRE`); `getLoad(i)` devolve a carga salva da missão.
 
+## CrazyGames
+- `node tools/build-cg.mjs` monta `dist-cg/` e `dist-cg.zip` (fora do git) a partir do `index.html`; o site próprio não usa nada disso.
+- `tools/cg-boot.js` inicia o SDK v3 (espera no máximo 3 s), publica `window.__cg` e carrega o jogo. No jogo, `CG` é esse objeto, ou `null` no site próprio.
+- Só no pacote: Esc não é usada, bomba desenhada por código (sem `gbu32/`), letra do HUD de no mínimo 11 px com contorno escuro, toque decidido pelo SDK, avisos `gameplayStart`/`gameplayStop` (em `step()`).
+- Desenho e plano em `docs/superpowers/`.
+
 ## Testes
-- `tests/*.py` usam Playwright + Chrome sem tela. Eles geram `test.html` trocando as URLs de CDN por `tests/vendor/`.
+- Atuais, sem dependências (Node + Chrome instalado, por `tests/cdp.mjs`): `node tests/idioma.mjs` e `node tests/crazygames.mjs`; capturas com `node tests/crazygames.mjs fotos <pasta>`. Se mudar um texto em português de propósito, regravar a referência com `node tests/idioma.mjs --base index.html` e ajustar as diferenças esperadas no teste.
+- Antigos: `tests/*.py` usam Playwright + Chrome sem tela. Eles geram `test.html` trocando as URLs de CDN por `tests/vendor/`.
 - Os caminhos dentro dos scripts (`/home/claude/game`, `/home/claude/test`) são do ambiente antigo: ajustar antes de rodar.
 - Sem Playwright, dá para testar com o Chrome instalado: abrir sem tela com `--remote-debugging-port` e comandar pelo protocolo DevTools usando o `WebSocket` do Node (sem dependências).
 - Ganchos de teste na página: `window.__noLoop`, `window.__noRender`, `window.__game` (step, startMission, P, K, state, rep), `window.__dbg` (camera, renderer, scene, H).
