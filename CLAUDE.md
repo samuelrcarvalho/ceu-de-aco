@@ -26,6 +26,8 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 - Flares: `dropFlares()`, alarme a 1,5 s do impacto em `flareAlarm()` (`FL_WARN`, `FL_WIN`). Trava da GBU-32: `bombReach()` simula a queda guiada e tem de acompanhar as contas da bomba em `updateProjectiles()`.
 - Armamento: escolhido no briefing (`armory()`), limitado pelos compartimentos (`LD_MAIN`, `LD_SIDE`, `LD_COST`, cargas prontas em `LD_PRE`); `getLoad(i)` devolve a carga salva da missão.
 
+- Nesta versão: o jogo sempre abre com música em 10% e sons em 50% (`MUSV`, `SFXV`; não ficam salvos), só existe o voo arcade (`ARC` fixo em true) e a telemetria saiu das Configurações (`DEV` só pelo console).
+
 ## Testes
 - `tests/*.py` usam Playwright + Chrome sem tela. Eles geram `test.html` trocando as URLs de CDN por `tests/vendor/`.
 - Os caminhos dentro dos scripts (`/home/claude/game`, `/home/claude/test`) são do ambiente antigo: ajustar antes de rodar.

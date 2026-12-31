@@ -1046,12 +1046,11 @@ function setUnits(imp){ IMP=!!imp; try{ localStorage.setItem('ceudeaco_unid',IMP
 const uSpd=ms=>Math.round(ms*(IMP?1.94384:3.6)), uSpdL=()=>IMP?'kt':'km/h', spdTxt=ms=>uSpd(ms)+' '+uSpdL();
 const uAlt=m=>Math.round(m*(IMP?3.28084:1)), uAltL=()=>IMP?'ft':'m', altTxt=m=>uAlt(m).toLocaleString('pt-BR')+' '+uAltL();
 const distTxt=m=>IMP?(m/1852).toFixed(1)+' nm':(m/1000).toFixed(1)+' km';
-const unitsHTML=()=>'<p style="margin:10px 0 4px"><b style="color:var(--hud)">Música</b> · <span id="musV">'+volTxt(MUSV)+'</span></p><input type="range" id="musR" min="0" max="100" step="5" value="'+Math.round(MUSV*100)+'" style="width:100%;accent-color:#8dffc0;touch-action:none"><p style="margin:10px 0 4px"><b style="color:var(--hud)">Sons do jogo</b> · <span id="sfxV">'+volTxt(SFXV)+'</span></p><input type="range" id="sfxR" min="0" max="100" step="5" value="'+Math.round(SFXV*100)+'" style="width:100%;accent-color:#8dffc0;touch-action:none"><p style="margin:10px 0 4px"><b style="color:var(--hud)">Unidades</b></p><button class="go '+(IMP?'ghost':'')+'" data-unit="met" style="margin-top:0">MÉTRICO · km/h, m, km</button><button class="go '+(IMP?'':'ghost')+'" data-unit="imp" style="margin-top:0">IMPERIAL · nós, pés, nm</button><p style="margin:10px 0 4px"><b style="color:var(--hud)">Voo</b></p><button class="go '+(ARC?'ghost':'')+'" data-voo="real" style="margin-top:0">REALISTA · curva custa velocidade, estol</button><button class="go '+(ARC?'':'ghost')+'" data-voo="arc" style="margin-top:0">ARCADE · resposta rápida, sem punição</button><p style="margin:10px 0 4px"><b style="color:var(--hud)">Desenvolvimento</b></p><button class="go '+(DEV?'':'ghost')+'" data-dev="1" style="margin-top:0">TELEMETRIA NO HUD · '+(DEV?'LIGADA':'DESLIGADA')+'</button>';
+const unitsHTML=()=>'<p style="margin:10px 0 4px"><b style="color:var(--hud)">Música</b> · <span id="musV">'+volTxt(MUSV)+'</span></p><input type="range" id="musR" min="0" max="100" step="5" value="'+Math.round(MUSV*100)+'" style="width:100%;accent-color:#8dffc0;touch-action:none"><p style="margin:10px 0 4px"><b style="color:var(--hud)">Sons do jogo</b> · <span id="sfxV">'+volTxt(SFXV)+'</span></p><input type="range" id="sfxR" min="0" max="100" step="5" value="'+Math.round(SFXV*100)+'" style="width:100%;accent-color:#8dffc0;touch-action:none"><p style="margin:10px 0 4px"><b style="color:var(--hud)">Unidades</b></p><button class="go '+(IMP?'ghost':'')+'" data-unit="met" style="margin-top:0">MÉTRICO · km/h, m, km</button><button class="go '+(IMP?'':'ghost')+'" data-unit="imp" style="margin-top:0">IMPERIAL · nós, pés, nm</button>';
 // modo desenvolvimento: mostra a telemetria do modelo de voo no HUD (umidade, motor, carga, trem, posição, FPS)
-let DEV=false, devFps=60, devLast=0, devV=0, devT=0, devAcc=0; try{ DEV=localStorage.getItem('ceudeaco_dev')==='1'; }catch(e){}
-// MODO DE VOO: REALISTA (padrão) ou ARCADE. No arcade os comandos e o motor respondem bem mais rápido, a curva forte quase não custa velocidade e o estol é brando.
-let ARC=false; try{ ARC=localStorage.getItem('ceudeaco_voo')==='arc'; }catch(e){}
-function setArc(v){ ARC=!!v; try{ localStorage.setItem('ceudeaco_voo',ARC?'arc':'real'); }catch(e){} }
+let DEV=false, devFps=60, devLast=0, devV=0, devT=0, devAcc=0;   // sem opção nas Configurações: só liga pelo console (DEV=true)
+// MODO DE VOO: só ARCADE. Os comandos e o motor respondem rápido, a curva forte quase não custa velocidade e o estol é brando.
+let ARC=true;   // só existe o voo arcade; o modo realista foi retirado (as contas dele continuam nos trechos "ARC?")
 let HUDON=true; try{ HUDON=localStorage.getItem('ceudeaco_hud')!=='0'; }catch(e){}
 function setHud(v){ HUDON=!!v; try{ localStorage.setItem('ceudeaco_hud',HUDON?'1':'0'); }catch(e){} }
 // Combustível: tanque interno de 8.200 kg. O consumo acompanha a potência real do motor e salta com o pós-combustor (números de jogo:
@@ -1059,7 +1058,6 @@ function setHud(v){ HUDON=!!v; try{ localStorage.setItem('ceudeaco_hud',HUDON?'1
 const FUEL_MAX=8200;
 const fuelFlow=e=>e>.9?25:e>.6?4+10*(e-.6):1+5*e;   // kg/s
 function burnFuel(dt){ if(P.fuel>0) P.fuel=Math.max(0,P.fuel-fuelFlow(P.eng)*dt); return P.fuel>0?P.thr:0; }
-function setDev(v){ DEV=!!v; try{ localStorage.setItem('ceudeaco_dev',DEV?'1':'0'); }catch(e){} }
 let unlocked=0; try{ const v2=localStorage.getItem('ceudeaco_fase_v2'), v1=localStorage.getItem('ceudeaco_fase'); unlocked=v2!==null?(+v2||0):(v1!==null?(+v1||0)+1:0); }catch(e){}
 unlocked=Math.max(unlocked,1);   // o voo livre não trava a primeira missão de combate
 
@@ -1170,12 +1168,12 @@ function updateAudio(dt,mode){
    Oito compassos em ré menor que se repetem: acordes sustentados, arpejo, baixo pulsante, bateria e um tema por cima.
    No menu toca só a parte calma (acordes e arpejo, mais devagar); em voo entram baixo, bateria e tema; com míssil inimigo no ar o tema e a bateria sobem.
    As notas são agendadas um pouco à frente do relógio do áudio, para o ritmo não depender da taxa de quadros. Volume em Configurações (0 = desligada). */
-let MUSV=.5, MU=null; try{ const v=localStorage.getItem('ceudeaco_mus'); if(v!==null&&!isNaN(+v)) MUSV=clamp(+v,0,1); }catch(e){}
+let MUSV=.1, MU=null;   // o jogo sempre abre com a música em 10% e os sons em 50%; o ajuste do jogador vale até fechar a página
 // volume dos sons do jogo (motor, vento, armas, alarmes): ganho geral do canal que não é a música
-let SFXV=1; try{ const v=localStorage.getItem('ceudeaco_sfx'); if(v!==null&&!isNaN(+v)) SFXV=clamp(+v,0,1); }catch(e){}
-function setSfx(v){ SFXV=clamp(v,0,1); try{ localStorage.setItem('ceudeaco_sfx',SFXV); }catch(e){} if(A&&AC) A.master.gain.setTargetAtTime(.9*SFXV*SFXV,AC.currentTime,.05); }
+let SFXV=.5;
+function setSfx(v){ SFXV=clamp(v,0,1); if(A&&AC) A.master.gain.setTargetAtTime(.9*SFXV*SFXV,AC.currentTime,.05); }
 const volTxt=v=>v>0?Math.round(v*100)+'%':'Desligado';
-function setMusic(v){ MUSV=clamp(v,0,1); try{ localStorage.setItem('ceudeaco_mus',MUSV); }catch(e){} }
+function setMusic(v){ MUSV=clamp(v,0,1); }
 const MU_CH=[[38,3],[38,3],[34,4],[36,4],[38,3],[41,4],[43,3],[33,4]];   // por compasso: nota fundamental (MIDI) e terça (3 = menor, 4 = maior): Rém Rém Sib Dó Rém Fá Solm Lá
 const MU_LEAD=[[0,74,6],[6,77,2],[8,81,8],[16,79,4],[20,77,4],[24,76,4],[28,74,4],[32,77,6],[38,79,2],[40,82,8],[48,81,4],[52,79,4],[56,76,8],
   [64,74,6],[70,77,2],[72,81,6],[78,86,2],[80,84,6],[86,81,2],[88,77,8],[96,82,4],[100,81,4],[104,79,4],[108,82,4],[112,81,8],[120,85,4],[124,88,4]];   // tema: [passo, nota, duração em passos]
@@ -2472,7 +2470,7 @@ card.addEventListener('click',e=>{
   else if(b.dataset.m!==undefined) briefing(+b.dataset.m);
   else if(b.dataset.brief!==undefined) briefing(+b.dataset.brief);
   else if(b.dataset.go!==undefined) startMission(+b.dataset.go);
-  else if(b.dataset.unit||b.dataset.dev||b.dataset.voo){ if(b.dataset.dev) setDev(!DEV); else if(b.dataset.voo) setArc(b.dataset.voo==='arc'); else setUnits(b.dataset.unit==='imp'); if(state==='play') setPause(true); else { menu(); const c=$('cfg'); if(c) c.open=true; } }
+  else if(b.dataset.unit){ setUnits(b.dataset.unit==='imp'); if(state==='play') setPause(true); else { menu(); const c=$('cfg'); if(c) c.open=true; } }
   else if(b.dataset.resume) setPause(false);
   else if(b.dataset.rep) repStart();
   else if(b.dataset.menu) menu();
