@@ -3032,7 +3032,7 @@ function duelComeca(){                                  // vale para a primeira 
   M.base=addGround('base',0,12500,{team:0,hp:9999,name:'Porto Âmbar'}); P.rwy=M.base.pos.y+2;
   const an=D.papel==='anfitriao'; D.vida++; D.rvida++; D.desvio=Infinity; D.envT=0; D.buf=[];
   duelPoe(0,an?D_DIST/2:-D_DIST/2,an?0:Math.PI); rivalNasce(0,an?-D_DIST/2:D_DIST/2,an?Math.PI:0); radarUpd(); nextTarget();
-  state='play'; paused=false; $('panel').style.display='none'; $('touch').style.display=isTouch?'block':'none';
+  state='play'; paused=false; $('panel').style.display='none'; showCtl(true);
   say('DUELO · vence quem fizer 5 pontos');
 }
 function duelPoe(x,z,yaw){                              // avião inteiro e armado, já voando
@@ -3075,7 +3075,7 @@ function duelQuadro(dt){
       if(D.papel==='anfitriao') duelAusente('anfitriao'); else if(!D.avisou){ D.avisou=true; NET.certo({t:'ausente'}); } } else D.avisou=false; }
 }
 function duelPausa(v){
-  D.menu=v; $('panel').style.display=v?'flex':'none'; $('touch').style.display=!v&&isTouch?'block':'none';
+  D.menu=v; $('panel').style.display=v?'flex':'none'; showCtl(!v);
   if(v) card.innerHTML='<h2>DUELO</h2><p>O jogo continua: seu avião segue voando.</p>'+duelBtn('cont','CONTINUAR')+vozBtn()+duelBtn('sair','SAIR DO DUELO',true);
 }
 // QUEDAS E PLACAR: cada um declara a própria queda; só o anfitrião conta, na ordem em que registra, e manda o placar pronto. Vale ponto toda queda.
