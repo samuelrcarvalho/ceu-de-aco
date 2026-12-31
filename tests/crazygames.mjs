@@ -58,7 +58,12 @@ for(const [o,v] of [[{locale:'pt-BR'},'pt-BR'],[{locale:'de-DE',lang:'pt-BR'},'e
   const botao=async q=>{ const [x,y]=await p.ev(`(()=>{ const b=frames[0].document.querySelector('${q}'); b.scrollIntoView({block:'center'}); const r=b.getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2+40]; })()`); await p.clique(x,y); };
   await botao('[data-m="0"]'); await botao('[data-go]'); eq('iframe: teclas funcionam depois de decolar',[await p.ev('frames[0].__game.state()'),await pausa()],['play',true]);
   await p.clique(20,15); eq('iframe: clique fora tira o teclado do jogo',await pausa(),false);
-  await p.clique(450,270); eq('iframe: clique na tela do voo devolve o teclado',await pausa(),true); eq('iframe: sem erros',p.errors,[]); await p.close(); }
+  const tiros=()=>p.ev(`frames[0].__game.rep.rec().act.filter(a=>a[1]==='fire').length`), t0=await tiros();
+  await p.clique(450,270); eq('iframe: clique na tela do voo devolve o teclado',await pausa(),true); eq('iframe: esse clique não atira',[await tiros()-t0,await p.ev('!!frames[0].__game.K.fire')],[0,false]);
+  await p.clique(450,270); eq('iframe: o clique seguinte atira e solta',[await tiros()-t0,await p.ev('!!frames[0].__game.K.fire')],[1,false]);
+  await p.clique(20,15); const [mx,my]=await p.ev(`(()=>{ const r=frames[0].document.getElementById('thr').getBoundingClientRect(); return [r.x+r.width/2,r.y+15+(r.height-30)*.25+40]; })()`); await p.clique(mx,my);
+  eq('iframe: manete no computador leva a 75% e devolve o teclado',[Math.round(await p.ev('frames[0].__game.P.thr')*100),await tiros()-t0,await pausa()],[75,1,true]);
+  await p.arrasta(450,270,560,270,'right'); eq('iframe: botão direito gira a câmera sem atirar',[Math.abs(await p.ev(`frames[0].eval('lookA')`))>.3,await tiros()-t0],[true,1]); eq('iframe: sem erros',p.errors,[]); await p.close(); }
 
 // --- SDK com problema: o menu aparece mesmo assim
 for(const [n,s] of [['bloqueado','ERRO'],['script não responde','PENDURA'],['init nunca termina',sdk({init:'new Promise(()=>{})'})],['init falha',sdk({init:'Promise.reject({code:"other"})'})],['ambiente disabled',sdk({env:'disabled'})]]){
