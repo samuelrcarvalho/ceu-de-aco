@@ -1590,7 +1590,7 @@ function jetEmit(dt){
 }
 const JET_EU={a:0}, JET_RV={a:0}, _jr=new V3(), _ju=new V3(), _jf=new V3();
 function jetDe(mesh,pw,dt,o){
-  if(pw<=.02){ o.a=0; return; }
+  o.pw=pw; if(pw<=.02){ o.a=0; return; }
   const p=mesh.position, R=_jr.set(1,0,0).applyQuaternion(mesh.quaternion), U=_ju.set(0,1,0).applyQuaternion(mesh.quaternion), F=_jf.set(0,0,-1).applyQuaternion(mesh.quaternion);
   const n0=dt*JET_Q*pw*PART_Q, len=(.7+.3*pw)*(1+clamp(p.y,0,15000)/30000); o.a+=n0;
   while(o.a>1){ o.a-=1; const age=Math.min(dt,o.a/n0*dt), core=Math.random()<.4;
@@ -3141,7 +3141,7 @@ if(BENCH){ const o=document.createElement('div'); o.id='benchO'; o.style.cssText
   startMission(0); camMode=1; }
 if(!window.__noLoop) requestAnimationFrame(loop);
 window.__dbg={camera,renderer,scene,skyDome,SUN,seaMat,H};
-window.__duel={D,NET,VOZ,volumes:()=>[MUSV,SFXV,VOZ.vol],ganho:()=>A.master.gain.value,duelMsg,duelBotao,duelLocal,valida,flares:()=>flares,flaresNoAr:()=>flareObjs.length,balas:()=>bullets,tti:()=>flareTTI,semente:v=>{ gseed=v; },sorte:()=>gseed,arcade:()=>ARC,pausado:()=>paused,agora:{get:()=>agora(),set:f=>{ agora=f; }}};
+window.__duel={D,NET,VOZ,jato:()=>[JET_EU.pw,JET_RV.pw],volumes:()=>[MUSV,SFXV,VOZ.vol],ganho:()=>A.master.gain.value,duelMsg,duelBotao,duelLocal,valida,flares:()=>flares,flaresNoAr:()=>flareObjs.length,balas:()=>bullets,tti:()=>flareTTI,semente:v=>{ gseed=v; },sorte:()=>gseed,arcade:()=>ARC,pausado:()=>paused,agora:{get:()=>agora(),set:f=>{ agora=f; }}};
 window.__game={rep:{start:repStart,exit:repExit,seek:repSeek,toggle:repToggle,st:()=>REP,rec:()=>REC},BAY,bayQ:()=>bayQ.length,missiles:()=>missiles,audio:()=>A&&{wnd:A.wnd,rpm:A.rpm,ab:A.ab,dop:A.dop,g:A.g,st:AC.state,cone:A.cone,sup:A.sup,booms:A.booms||0},boom,emit,kill,step,startMission,P,state:()=>state,ents:()=>ents,action,K,set:(o)=>{ if(o.cam!==undefined) camMode=o.cam; if(o.w!==undefined) wIdx=o.w; if(o.orb){ orbA=o.orb[0]; orbP=o.orb[1]; orbD=o.orb[2]; orbAuto=false; } },info:()=>({state,mTime,hp:P.hp,tgt:tgt&&tgt.name,lockT,ammo,end:endRes,alive:ents.filter(e=>e.alive).length})};
 </script>
 </body>
