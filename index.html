@@ -180,10 +180,12 @@ function H(x,z){
 const ground=(x,z)=>Math.max(0,H(x,z));
 const slopeAt=(x,z)=>Math.hypot(H(x+60,z)-H(x-60,z),H(x,z+60)-H(x,z-60))/120;
 function forestAt(x,z,h,sl){
-  // densidade de mata (0..1): fundos de vale e trechos do planalto, nunca em paredão, água ou cume
-  const f=sstep(.4,.6,fbm(x/900+3,z/900+70)/.875)+.55*(1-sstep(40,260,h));
-  const clear=sstep(700,1100,Math.hypot(x,z-12500))*sstep(650,1000,Math.hypot(x+3000,z+9000));   // sem mata em cima da base e do complexo inimigo
-  return clamp(f,0,1)*(1-sstep(.34,.52,sl))*(1-sstep(1250,1500,h))*sstep(5,16,h)*clear;
+  // densidade de mata (0..1): encostas até 32°-40° (acima disso o chão desenhado já é rocha), fundos de vale e trechos do planalto; nunca em paredão, água ou cume
+  const f=sstep(.4,.6,fbm(x/900+3,z/900+70)/.875)+.55*(1-sstep(40,260,h))+.85*sstep(.1,.26,sl);
+  const clear=sstep(700,1100,Math.hypot(x,z-12500))*sstep(650,1000,Math.hypot(x+3000,z+9000))   // sem mata em cima da base e do complexo inimigo
+    *(1-(1-sstep(80,150,Math.abs(x)))*(1-sstep(2300,2800,Math.abs(z-12500))))                     // faixa de aproximação e de saída da pista
+    *sstep(70,130,Math.hypot(x+2100,z+9500))*sstep(70,130,Math.hypot(x+3900,z+8100));             // clareira em volta das duas baterias antiaéreas
+  return clamp(f,0,1)*(1-sstep(.62,.84,sl))*(1-sstep(1250,1500,h))*sstep(5,16,h)*clear;
 }
 function groundTexture(){
   // grão do solo e da rocha: manchas, pedrisco, moitas e fissuras; repete sem emenda
@@ -364,12 +366,14 @@ const seaNear=(x,z)=>findSpot(x,z,h=>h<-70);
 
 /* ---------- vegetação procedural ----------
    Três camadas, todas instanciadas e geradas por função determinística da posição (hsh/fbm), em volta da CÂMERA:
-   1) ÁRVORES: são as únicas em que se bate. Posição, altura e largura (r1, r2, r3, s, w) são as mesmas contas de treeHit(): mudou aqui, mude lá.
-      A espécie (treeKind) só escolhe forma, cor e inclinação. De perto é malha; de longe, um cartão com a foto da própria árvore (impostor).
+   1) ÁRVORES: são as únicas em que se bate. treeAt() diz se existe árvore num quadradinho da grade e como ela é; o desenho e a colisão (treeHit) usam a mesma função.
+      De perto é malha; de longe, um cartão com a foto da própria árvore (impostor).
    2) SUB-BOSQUE: arbustos, zimbros, juncos e mudas de árvore, baixos e sem colisão.
    3) CAPIM: touceiras só em volta da câmera e só com ela perto do chão. */
-const VEG_NEAR=900,        // m: até aqui a árvore é malha; depois vira impostor (a troca é espalhada em ±15%)
+const TREE_ST=20,          // m: lado da grade de árvores (no máximo uma por quadradinho). Muda a colisão; tem de dividir 300 e ser maior que o raio da maior copa + 3
+      VEG_NEAR=550,        // m: até aqui a árvore é malha; depois vira impostor (a troca é espalhada em ±15%)
       VEG_FAR=7000,        // m: alcance dos impostores
+      VEG_THIN=.42,        // fração das árvores que sobra no fim do alcance (as que ficam engordam, para a mata não rarear)
       VEG_BUSH=900,        // m: alcance do sub-bosque
       VEG_GRASS=230,       // m: alcance do capim
       VEG_GRASS_N=24,      // touceiras por lado em cada quadrado de 60 m (24 = uma a cada 2,5 m)
@@ -378,6 +382,10 @@ function Htri(x,z){
   // altura dos triângulos que a placa desenha (H() é bilinear e difere alguns metros nas encostas): planta baixa precisa encostar no chão desenhado
   const fx=clamp((x+TS/2)/SEG,0,GN-.001), fz=clamp((z+TS/2)/SEG,0,GN-.001), i=fx|0,j=fz|0,u=fx-i,v=fz-j,k=j*(GN+1)+i, a=HF[k],b=HF[k+GN+1],c=HF[k+GN+2],d=HF[k+1];
   return u+v<1?a+u*(d-a)+v*(b-a):c+(1-u)*(b-c)+(1-v)*(d-c);
+}
+function triSlope(x,z){   // inclinação (tangente) do triângulo desenhado no ponto; slopeAt() é média de 120 m e não vê a beira de um paredão
+  const fx=clamp((x+TS/2)/SEG,0,GN-.001), fz=clamp((z+TS/2)/SEG,0,GN-.001), i=fx|0,j=fz|0,k=j*(GN+1)+i, a=HF[k],b=HF[k+GN+1],c=HF[k+GN+2],d=HF[k+1];
+  return (fx-i+fz-j<1?Math.hypot(d-a,b-a):Math.hypot(c-b,c-d))/SEG;
 }
 function groundCol(x,z,o){   // cor do terreno no ponto, já com a sombra do relevo (o[3] = só a sombra)
   const fx=clamp((x+TS/2)/SEG,0,GN-.001), fz=clamp((z+TS/2)/SEG,0,GN-.001), i=fx|0,j=fz|0,u=fx-i,v=fz-j,k=j*(GN+1)+i, w0=(1-u)*(1-v),w1=u*(1-v),w2=(1-u)*v,w3=u*v, k2=k+GN+1;
@@ -396,6 +404,17 @@ function treeKind(x,z,h,dx,dz,r,q){
   if(cold>.62) return dry>.62?2:(q<.5?0:1);
   if(cold>.42) return dry>.54?2:dry<.4?5:(r<.5?(q<.5?0:1):3);
   return dry>.62?2:dry<.36?5:(q<.5?3:4);
+}
+// ÁRVORE da grade em (gx,gz), ou null. Só depende da posição: é daqui que saem o desenho e a colisão. Com p, desiste cedo se ela estiver longe demais de p para encostar.
+const _tr={x:0,y:0,z:0,s:0,w:0,sp:0,r3:0,q:0,t:0};
+function treeAt(gx,gz,p){
+  const r1=hsh(gx,gz), r2=hsh(gx+911,gz-577), x=(gx+r1)*TREE_ST, z=(gz+r2)*TREE_ST, s=16+r1*20, w=s*(.6+r2*.5);
+  if(p&&Math.hypot(p.x-x,p.z-z)>.4*w+3) return null;
+  const h=H(x,z); if(h<5) return null;
+  const dx=H(x+60,z)-H(x-60,z), dz=H(x,z+60)-H(x,z-60), r3=hsh(gx-313,gz+1291); if(r3>=forestAt(x,z,h,Math.hypot(dx,dz)/120)) return null;
+  const y=Htri(x,z); if(y<2||triSlope(x,z)>.9||vegBase(x,z)) return null;             // nem na água, nem em paredão (42°), nem na pista
+  const q=hsh(gx+57,gz+4049), t=hsh(gx-2203,gz+83);
+  _tr.x=x; _tr.y=y-1; _tr.z=z; _tr.s=s; _tr.w=w; _tr.r3=r3; _tr.q=q; _tr.t=t; _tr.sp=treeKind(x,z,h,dx,dz,q,t); return _tr;
 }
 const TREES=(()=>{
   /* textura única, 2x2: ramo de folhas, galho de conífera, lâminas de capim e (sem transparência) casca | folhagem fechada */
@@ -466,6 +485,7 @@ const TREES=(()=>{
 
   /* material: luz comum (Lambert); cada planta traz iP = x,y,z,altura · iS = largura,giro,inclinação,sorteio · iC = cor,espécie */
   const HEAD='#include <common>\nattribute vec4 iP,iS,iC; attribute float aT; uniform vec3 vegCam;\n', gl2=renderer.capabilities.isWebGL2, gf=v=>v.toFixed(1);
+  const THIN='mix(1.0,'+VEG_THIN.toFixed(3)+',smoothstep(1500.0,'+gf(VEG_FAR*.85)+',dC))', thinK=d=>1-(1-VEG_THIN)*sstep(1500,VEG_FAR*.85,d);   // a mesma conta no shader e em pack
   const SW='('+gf(VEG_NEAR)+'*(0.85+0.3*iS.w))';                                    // distância da troca malha → impostor, sorteada por árvore
   function vegMat(key,map,vs,cut){
     const m=new THREE.MeshLambertMaterial({color:0xffffff,map,vertexColors:true,side:THREE.DoubleSide,alphaTest:cut});
@@ -506,23 +526,22 @@ const TREES=(()=>{
       float row=step(17.0,el)+step(39.0,el)+step(62.0,el), mir=fract(iS.w*7.3)<0.5?-1.0:1.0;
       vUv=vec2((iC.w+0.5+position.x*mir*0.49)/8.0,(row+0.5+position.y*0.49)/4.0);
       vec3 objectNormal=normalize(rI*position.x*0.8+uI*position.y*0.55+toC*0.45+vec3(0.0,0.35,0.0));`)
-    .replace('#include <begin_vertex>',`float kV=step(${SW},dC)*(1.0-smoothstep(${gf(VEG_FAR*.8)},${gf(VEG_FAR)},dC*(0.85+0.15*iS.w)));
-      vec3 transformed=cI+(rI*position.x*iS.x+uI*position.y*length(vec2(iP.w*(1.0-toC.y*toC.y),iS.x*toC.y)))*${IR*.98}*kV;`);
+    .replace('#include <begin_vertex>',`float kT=${THIN}, kV=step(${SW},dC)*clamp((kT-iS.w)/0.06+1.0,0.0,1.0)*(1.0-smoothstep(${gf(VEG_FAR*.8)},${gf(VEG_FAR)},dC*(0.85+0.15*iS.w)));
+      vec3 transformed=cI+(rI*position.x*iS.x/sqrt(kT)+uI*position.y*length(vec2(iP.w*(1.0-toC.y*toC.y),iS.x*toC.y)))*${IR*.98}*kV;`);
   const QUAD={p:[-1,-1,0,1,-1,0,1,1,0,-1,1,0],n:[0,1,0,0,1,0,0,1,0,0,1,0],u:[0,0,1,0,1,1,0,1],c:new Array(12).fill(1),t:[1,1,1,1],i:[0,1,2,0,2,3]};
   const treeM=vegMat('T',tex,meshVS('step(dC,'+SW+')'),.4), bushM=vegMat('B',tex,meshVS(fade(VEG_BUSH)),.4), grassM=vegMat('G',tex,meshVS(fade(VEG_GRASS)),.4);
-  const nearI=TREE_G.map(g=>inst(g,treeM,3000)), farI=inst(QUAD,vegMat('I',rt.texture,impVS,.35),40000), bushI=BUSH_G.map(g=>inst(g,bushM,7000)), grassI=[inst(GRASS_G[0],grassM,20000)];
+  const nearI=TREE_G.map(g=>inst(g,treeM,5000)), farI=inst(QUAD,vegMat('I',rt.texture,impVS,.35),70000), bushI=BUSH_G.map(g=>inst(g,bushM,7000)), grassI=[inst(GRASS_G[0],grassM,20000)];
 
   /* geração de cada quadrado: devolve uma lista de plantas por espécie */
   const gc=[0,0,0,0], put=(a,x,y,z,h,w,rot,lean,r,cr,cg,cb,sp)=>a.push(x,y,z,h,w,rot,lean,r,cr,cg,cb,sp);
   const TC=[[.15,.29,.16],[.17,.31,.15],[.21,.33,.13],[.21,.36,.11],[.26,.38,.12],[.36,.46,.15],[.30,.42,.17]];
   function genTrees(cx,cz){
-    const out=TREE_G.map(()=>[]), st=600/18;
-    for(let j=0;j<9;j++) for(let i=0;i<9;i++){
-      const gx=cx*9+i, gz=cz*9+j, r1=hsh(gx,gz), r2=hsh(gx+911,gz-577), r3=hsh(gx-313,gz+1291), x=(gx+r1)*st, z=(gz+r2)*st, h=H(x,z); if(h<5) continue;   // mesmas contas de treeHit()
-      const dx=H(x+60,z)-H(x-60,z), dz=H(x,z+60)-H(x,z-60); if(r3>forestAt(x,z,h,Math.hypot(dx,dz)/120)) continue;
-      const s=16+r1*20, w=s*(.7+r2*.75), q=hsh(gx+57,gz+4049), t=hsh(gx-2203,gz+83), sp=treeKind(x,z,h,dx,dz,q,t), c=TC[sp], sh=groundCol(x,z,gc)[3];
-      const v=(.82+.4*hsh(gx+7,gz+19))*sh, dry=(sp>2?t>.9:t>.965)?1:0;               // algumas secas, amareladas ou avermelhadas
-      put(out[sp],x,h-1,z,s,w,r3*40+q*6.28,.015+q*.045,hsh(gx+401,gz-77),(c[0]+dry*.13+(q-.5)*.06)*v,(c[1]+dry*.03)*v,(c[2]-dry*.02)*v,sp);
+    const out=TREE_G.map(()=>[]), N=300/TREE_ST;
+    for(let j=0;j<N;j++) for(let i=0;i<N;i++){
+      const gx=cx*N+i, gz=cz*N+j, a=treeAt(gx,gz); if(!a) continue;
+      const {x,y,z,s,w,r3,q,t,sp}=a, c=TC[sp], sh=groundCol(x,z,gc)[3];
+      const v=(.76+.5*hsh(gx+7,gz+19))*sh, dry=(sp>2?t>.92:t>.965)?1:0;               // algumas secas, amareladas ou avermelhadas
+      put(out[sp],x,y,z,s,w,r3*40+q*6.28,.015+q*.045,hsh(gx+401,gz-77),(c[0]+dry*.13+(q-.5)*.06)*v,(c[1]+dry*.03)*v,(c[2]-dry*.02)*v,sp);
     }
     return out;
   }
@@ -530,12 +549,12 @@ const TREES=(()=>{
     const out=BUSH_G.map(()=>[]), N=14, st=150/N;
     for(let j=0;j<N;j++) for(let i=0;i<N;i++){
       const gx=cx*N+i, gz=cz*N+j, r1=hsh(gx+5003,gz), r2=hsh(gx,gz+6007), r3=hsh(gx-7001,gz-311), x=(gx+r1)*st, z=(gz+r2)*st, h=Htri(x,z); if(h<.2||h>1560||vegBase(x,z)) continue;
-      const dx=H(x+60,z)-H(x-60,z), dz=H(x,z+60)-H(x,z-60), sl=Math.hypot(dx,dz)/120; if(sl>.5) continue;
+      const dx=H(x+60,z)-H(x-60,z), dz=H(x,z+60)-H(x,z-60), sl=Math.hypot(dx,dz)/120; if(sl>.75||triSlope(x,z)>.9) continue;
       if(Math.hypot(x+3000,z+9000)<650) continue;                                  // complexo inimigo livre
       const q=hsh(gx+61,gz+907), t=hsh(gx+1009,gz-13), rot=t*40, clump=sstep(.46,.68,fbm(x/130+13,z/130+77)/.875), c=groundCol(x,z,gc), sh=c[3], v=(.8+.4*q)*sh;
       if(h<9&&nearWater(x,z,70)){ if(r3<.25+.75*clump) put(out[2],x,h-.1,z,2.2+q*2,2.6+t*2,rot,.05+q*.1,q,.42*v,.48*v,.2*v,2); continue; }   // junco na margem
       const d=forestAt(x,z,h,sl), edge=4*d*(1-d), wet=1-sstep(40,260,h);
-      if(h<6||r3>(clump*(.3+.35*wet+.5*edge)+.22*d)*(1-sstep(.3,.5,sl))) continue;       // moitas agrupadas, mais fechadas na borda da mata e nos vales
+      if(h<6||r3>(clump*(.3+.35*wet+.5*edge)+.22*d)*(1-sstep(.5,.75,sl))) continue;       // moitas agrupadas, mais fechadas na borda da mata e nos vales
       const cold=coldAt(x,z,h,dx,dz);
       if(d>.12&&t<.42){ const k=cold+(q-.5)*.2>.52?3:4, s=3+q*4.5, g=TC[k===3?0:3]; put(out[k],x,h-.15,z,s,s*(.8+r1*.4),rot,.04,q,g[0]*1.15*v,g[1]*1.15*v,g[2]*1.1*v,k); }
       else if(cold+(1-wet)*.25+(q-.5)*.5>.66) put(out[1],x,h-.1,z,1.2+q*1.9,2+r1*2.6,rot,.05,q,.3*v,.37*v,.21*v,1);   // zimbro nos altos secos
@@ -549,8 +568,8 @@ const TREES=(()=>{
       const px2=(cx+(pi+.5)/K)*CH, pz=(cz+(pj+.5)/K)*CH, h0=Htri(px2,pz); if(h0<3||h0>1500) continue;
       const sl=slopeAt(px2,pz); if(sl>.36) continue; const wet=1-sstep(40,300,h0), cl=fbm(px2/70+31,pz/70+5)/.875;
       const p=(sstep(.3,.62,cl)*.65+.2+.3*wet)*(1-sstep(.2,.36,sl))*sstep(3,12,h0), tall=.55+.75*sstep(.4,.7,fbm(px2/210+3,pz/210+88)/.875); groundCol(px2,pz,gc); const c0=gc[0],c1=gc[1],c2=gc[2];
-      for(let j=0;j<M;j++) for(let i=0;i<M;i++){ const gx=cx*N+pi*M+i, gz=cz*N+pj*M+j, r3=hsh(gx+77,gz-8009); if(r3>p) continue; const r1=hsh(gx,gz+3001), r2=hsh(gx-4001,gz), x=(gx+r1)*CH/N, z=(gz+r2)*CH/N; if(vegBase(x,z)) continue;
-        const q=hsh(gx+19,gz+23), s=tall*(.6+q*.8), v=1.0+.3*r2, st2=q>.7?1:0; put(a,x,Htri(x,z)-.06,z,s,1.5+r1*1.1,r3*60,.1+q*.2,r2,(c0*(.94+.14*st2)+.03)*v,(c1+.05)*v,c2*.9*v,0); }
+      for(let j=0;j<M;j++) for(let i=0;i<M;i++){ const gx=cx*N+pi*M+i, gz=cz*N+pj*M+j, r3=hsh(gx+77,gz-8009); if(r3>p) continue; const r1=hsh(gx,gz+3001), r2=hsh(gx-4001,gz), x=(gx+r1)*CH/N, z=(gz+r2)*CH/N; if(vegBase(x,z)) continue; const y=Htri(x,z); if(y<1.5) continue;
+        const q=hsh(gx+19,gz+23), s=tall*(.6+q*.8), v=1.0+.3*r2, st2=q>.7?1:0; put(a,x,y-.06,z,s,1.5+r1*1.1,r3*60,.1+q*.2,r2,(c0*(.94+.14*st2)+.03)*v,(c1+.05)*v,c2*.9*v,0); }
     }
     return [a];
   }
@@ -562,6 +581,7 @@ const TREES=(()=>{
     const near=off.filter(o=>o[2]<Math.min(range,1100)).length;
     LAYERS.push({cells:new Map(),off,CH,range,step,rad,near,gen,pack,per,ptr:0,cx:1e9,cz:1e9,px:1e9,py:0,pz:0,dx:0,dy:0,dz:0,cone:0,fresh:0,wait:0,on:true});
   }
+  const byDraw=ls2=>{ const o=[]; for(const l of ls2) for(let i=0;i<l.length;i+=12) o.push(l.slice(i,i+12)); o.sort((p,q)=>p[7]-q[7]); return [].concat(...o); };   // em ordem de sorteio: o começo da lista é uma amostra da mata, e de longe só ele é enviado
   const key=(a,b)=>(a+4096)*8192+b+4096;
   function runLayer(L,maxAgl,agl){
     const c=camera.position; if(agl>maxAgl){ if(L.on){ L.on=false; for(const s of L.per){ s.reset(); s.done(); } } return; }
@@ -570,8 +590,8 @@ const TREES=(()=>{
     if(cx!==L.cx||cz!==L.cz){ L.cx=cx; L.cz=cz; L.ptr=0; if(L.cells.size>L.off.length*1.6) for(const [k,v] of L.cells) if(Math.hypot(v.x-c.x,v.z-c.z)>L.range+L.CH*2) L.cells.delete(k); }
     if(L.ptr<L.off.length){ const t0=performance.now(); let made=0;
       while(L.ptr<L.off.length){ const o=L.off[L.ptr], a=cx+o[0], b=cz+o[1], k=key(a,b);
-        if(!L.cells.has(k)){ if(made&&performance.now()-t0>(L.ptr<L.near?6:VEG_MS)) break;
-          const x=(a+.5)*L.CH, z=(b+.5)*L.CH, ls2=Math.abs(x)>TS/2||Math.abs(z)>TS/2?[]:L.gen(a,b), all=[].concat(...ls2);
+        if(!L.cells.has(k)){ if(made&&performance.now()-t0>(L.ptr<L.near?6:L.ptr<L.off.length*.6?VEG_MS*2.5:VEG_MS)) break;
+          const x=(a+.5)*L.CH, z=(b+.5)*L.CH, ls2=Math.abs(x)>TS/2||Math.abs(z)>TS/2?[]:L.gen(a,b), all=L.sort?byDraw(ls2):[].concat(...ls2);
           let y0=1e9,y1=-1e9; for(let i=1;i<all.length;i+=12){ y0=Math.min(y0,all[i]); y1=Math.max(y1,all[i]); }
           L.cells.set(k,{x,z,y:(y0+y1)/2,r:Math.hypot(L.rad,(y1-y0)/2)+20,all:all.length?new Float32Array(all):null,by:ls2.map(q=>q.length?new Float32Array(q):null)}); made++; }
         L.ptr++; }
@@ -589,24 +609,23 @@ const TREES=(()=>{
     for(const s of L.per) s.done();
   }
   const each=arr=>e=>{ for(let i=0;i<arr.length;i++) if(e.by[i]) arr[i].add(e.by[i]); }, eachT=each(nearI);
-  layer(300,VEG_FAR,60,[...nearI,farI],genTrees,(e,d,r)=>{ if(d-r<VEG_NEAR*1.15) eachT(e); if(d+r>VEG_NEAR*.85) farI.add(e.all); });
+  layer(300,VEG_FAR,60,[...nearI,farI],genTrees,(e,d,r)=>{ if(d-r<VEG_NEAR*1.15) eachT(e); if(d+r>VEG_NEAR*.85){ const k=thinK(d-r)+.06, a=e.all; let n=a.length; if(k<1){ let lo=0,hi=n/12; while(lo<hi){ const m=(lo+hi)>>1; if(a[m*12+7]<k) lo=m+1; else hi=m; } n=lo*12; } farI.add(n<a.length?a.subarray(0,n):a); } });
+  LAYERS[0].sort=true;
   layer(150,VEG_BUSH,40,bushI,genBush,each(bushI));
   layer(60,VEG_GRASS,12,grassI,genGrass,each(grassI));
   return ()=>{ const agl=camera.position.y-ground(camera.position.x,camera.position.z); runLayer(LAYERS[0],1e9,agl); runLayer(LAYERS[1],VEG_BUSH,agl); runLayer(LAYERS[2],VEG_GRASS*.8,agl); };
 })();
 
-// Colisão com as árvores: refaz a conta de TREES (mesma grade e mesmos sorteios) só para as árvores vizinhas do ponto.
-// Sub-bosque e capim não entram: são baixos e só visuais.
-// A copa é tratada como um cone, uns 15% mais estreito que o desenho; abaixo da copa conta só o tronco.
+// Colisão com as árvores: pergunta a treeAt() pelas árvores vizinhas do ponto (as mesmas que são desenhadas). Sub-bosque e capim não entram: são baixos e só visuais.
+// Copa por espécie, em fração da altura e da largura: [base, topo, raio, formato (1 = cone, 0 = arredondada)], um pouco menor que o desenho; abaixo da copa conta só o tronco.
+const TREE_HIT=[[.12,1.12,.34,1],[.12,1.12,.26,1],[.62,1.1,.34,0],[.32,1.04,.36,0],[.32,1.04,.33,0],[.17,1.08,.19,0],[.3,1,.36,0]];
 function treeHit(p){
   if(p.y>ground(p.x,p.z)+90) return false;
-  const st=600/18, i0=Math.floor(p.x/st), j0=Math.floor(p.z/st);
+  const i0=Math.floor(p.x/TREE_ST), j0=Math.floor(p.z/TREE_ST);
   for(let gz=j0-1;gz<=j0+1;gz++) for(let gx=i0-1;gx<=i0+1;gx++){
-    const r1=hsh(gx,gz), r2=hsh(gx+911,gz-577), r3=hsh(gx-313,gz+1291), x=(gx+r1)*st, z=(gz+r2)*st, s=16+r1*20, w=s*(.7+r2*.75), d=Math.hypot(p.x-x,p.z-z);
-    if(d>.34*w+3) continue;
-    const h=H(x,z); if(h<5||r3>forestAt(x,z,h,slopeAt(x,z))) continue;
-    const y0=h-1+.19*s, y1=h-1+1.15*s; if(p.y<h-1||p.y>y1) continue;
-    if(d<(p.y<y0?.06*w:.34*w*(y1-p.y)/(y1-y0))+3) return true;
+    const a=treeAt(gx,gz,p); if(!a) continue; const c=TREE_HIT[a.sp], t=(p.y-a.y)/a.s; if(t<0||t>c[1]) continue;
+    const k=(t-c[0])/(c[1]-c[0]), rad=k<0?.05:c[2]*(c[3]?1-k:Math.sqrt(1-(2*k-1)*(2*k-1)));   // 3 m de folga: a largura da fuselagem
+    if(Math.hypot(p.x-a.x,p.z-a.z)<rad*a.w+3) return true;
   }
   return false;
 }
