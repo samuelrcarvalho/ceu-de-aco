@@ -35,9 +35,9 @@ if(process.argv[2]==='--base'){
 // --- textos na tela
 const ref=JSON.parse(await readFile(REF,'utf8'));
 { const p=await open({init:INIT}), t=await p.ev(COLETA), novos=t.filter(x=>!ref.includes(x)), sumidos=ref.filter(x=>!t.includes(x));
-  // mudanças de propósito: linha do freio, botão de idioma e o texto de fechar a ajuda, que virou três pedaços
-  eq('português: textos novos',novos,['ENGLISH','Idioma','PORTUGUÊS','freio aerodinâmico e de roda enquanto segurar · Shift+B trava e destrava','ou Esc','para fechar. O jogo fica em pausa enquanto esta lista está aberta.']);
-  eq('português: textos que sumiram',sumidos,['H ou Esc para fechar. O jogo fica em pausa enquanto esta lista está aberta.','freio aerodinâmico e de roda enquanto segurar · Ctrl+B trava e destrava']);
+  // mudanças de propósito: a tecla do freio (Shift no lugar de Ctrl) e o botão de idioma
+  eq('português: textos novos',novos,['ENGLISH','Idioma','PORTUGUÊS','Shift']);
+  eq('português: textos que sumiram',sumidos,['Ctrl']);
   eq('português: título e lang',await p.ev('[document.title,document.documentElement.lang]'),['Céu de Aço','pt-BR']); eq('português: sem erros',p.errors,[]); await p.close(); }
 { const p=await open({init:INIT,lang:'en-US'}), t=await p.ev(COLETA);
   eq('inglês: nada em português',t.filter(x=>x!=='PORTUGUÊS'&&SAIDAS.test(x)),[]); ok('inglês: mesma quantidade de textos',Math.abs(t.length-ref.length)<25,t.length+' contra '+ref.length);
@@ -74,6 +74,6 @@ for(const cg of [false,true]){ const p=await open({init:INIT+(cg?'window.__cg={l
   await p.key('Escape'); eq('Esc pausa só no site'+n,await pausado(),!cg); if(!cg) await p.key('Escape');
   await p.key('KeyP'); eq('P pausa'+n,await pausado(),true); await p.key('KeyP');
   await p.key('KeyH'); const h=await p.ev(`document.getElementById('help').textContent`); eq('ajuda não cita Ctrl; Esc só no site'+n,[/Ctrl/.test(h),/Esc\b/.test(h)],[false,!cg]);
-  await p.key('Escape'); eq('Esc fecha a ajuda só no site'+n,await p.ev(`document.getElementById('help').style.display`),cg?'flex':'none'); if(cg) await p.key('KeyH');
+  await p.key('Escape'); eq('Esc fecha a ajuda só no site'+n,await p.ev(`document.getElementById('help').style.display`),cg?'block':'none'); if(cg) await p.key('KeyH');
   await p.ev('__game.step(1/60); __game.step(1/60); __game.action("pause"); __game.rep.start()'); await p.key('Escape'); eq('Esc sai do replay só no site'+n,await p.ev('__game.rep.st().leave||!__game.rep.st().on'),!cg); await p.close(); }
 await fim();

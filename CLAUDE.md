@@ -17,9 +17,10 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 - Terreno: `Hraw()` (mapa de cânion), `H()`, `ground()`, `slopeAt()`, `forestAt()`, `buildWorld()` (malha, shader de rocha, mar, nuvens), `TREES`.
 - Avião: `raptorModel()` (reserva), `loadJetModel()` (glTF, trem de pouso, superfícies de comando), `moveSurfaces()`, `flameUpd()`.
 - Voo: `updatePlayer(dt)` — corrida no chão, decolagem, comando por carga G, estol, ar rarefeito, motor, pouso.
-- Câmeras: `CAMS`, `camSafe()`. Áudio: WebAudio sintetizado. Trilha sonora: `musicTick()`, `muStep()` (notas em `MU_CH` e `MU_LEAD`), volume em `MUSV`. HUD: funções `txt`, unidades em `setUnits`.
+- Câmeras: `CAMS`, `camSafe()`. A câmera ALVO (modo 3) mostra de perto o alvo selecionado (`camTg`), só imagem, sem mexer na simulação. Áudio: WebAudio sintetizado. Trilha sonora: `musicTick()`, `muStep()` (notas em `MU_CH` e `MU_LEAD`), volume em `MUSV`; volume dos demais sons em `SFXV` (`setSfx()`, ganho de `A.master`). Ajuda (tecla H): grupos de teclas em `HELP`, tela em `toggleHelp()`. HUD: funções `txt`, unidades em `setUnits`.
 - Missões: `MISSIONS` (0 = voo livre). Vitória exige pousar e parar na base.
 - Replay: grava comandos e duração de cada quadro (`REC`, `recFrame()`) e refaz a simulação (`REP`, `repFrame()`, `simFrame()`). Qualquer sorteio que mude o jogo tem de usar `grnd()` (com semente), não `Math.random()`, e todo estado da simulação tem de ser zerado em `startMission()`, senão o replay diverge.
+- Radar: `radarUpd()` marca `e.vis` (linha livre pelo relevo, `losFree()`) e guarda em `e.seen` a última posição detectada; roda na simulação. Para mostrar um alvo, usar `tgPos(e)`, não `e.pos`. Baterias, navios e caças só lançam míssil com linha livre.
 - Flares: `dropFlares()`, alarme a 1,5 s do impacto em `flareAlarm()` (`FL_WARN`, `FL_WIN`). Trava da GBU-32: `bombReach()` simula a queda guiada e tem de acompanhar as contas da bomba em `updateProjectiles()`.
 - Armamento: escolhido no briefing (`armory()`), limitado pelos compartimentos (`LD_MAIN`, `LD_SIDE`, `LD_COST`, cargas prontas em `LD_PRE`); `getLoad(i)` devolve a carga salva da missão.
 
