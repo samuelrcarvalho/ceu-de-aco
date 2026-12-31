@@ -111,7 +111,7 @@ const isTouch=('ontouchstart' in window)||navigator.maxTouchPoints>0;
 
 /* ---------- cena ---------- */
 const glc=$('gl'), hudc=$('hud'), hx=hudc.getContext('2d');
-const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:true});
+const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:!window.WebGL2RenderingContext});   // com WebGL2 quem suaviza o serrilhado é o alvo da lente (LN_MSAA)
 const DPR=Math.min(window.devicePixelRatio||1,2);
 renderer.setPixelRatio(DPR);
 const scene=new THREE.Scene();
@@ -140,6 +140,98 @@ const sun=new THREE.DirectionalLight(0xfff0d2,0.95); sun.position.copy(SUN); sce
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 sun.castShadow=true; sun.shadow.mapSize.set(1024,1024); sun.shadow.bias=-0.00011; sun.shadow.normalBias=0.06;
 { const sc=sun.shadow.camera; sc.left=-13; sc.right=13; sc.top=13; sc.bottom=-13; sc.near=1; sc.far=1600; }   // caixa estreita e comprida: a sombra do avião alcança o chão e os paredões até ~1.500 m
+
+/* ---------- lente anamórfica (pós-processamento) ----------
+   A cena é desenhada num alvo fora da tela (cor em ponto flutuante, com serrilhado suavizado, e profundidade) e passa por uma "lente" de cinema em tela cheia:
+   1) metade da resolução: cor + quanto cada ponto está fora de foco; 2) desfoque oval do fundo; 3) pontos claros, em LN_W colunas;
+   4) riscos horizontais e brilho suave a partir deles; 5) imagem final: barril, aberração cromática, somas, vinheta e grão.
+   Só mexe na imagem, nunca na simulação. O HUD é outro canvas e não passa por aqui; project() aplica a mesma distorção (lensWarp) para as marcas caírem em cima dos alvos. */
+const LN_MSAA=4;           // qualidade: amostras por ponto contra serrilhado (0 desliga)
+const LN_TAPS=16;          // qualidade: amostras do desfoque de fundo
+const LN_W=320;            // qualidade: colunas do alvo dos riscos e do brilho
+const LN_CORTE=1.12, LN_CORTE_RISCO=1.5;       // luz a partir da qual um ponto solta brilho e risco (branco comum = 1; sol, chamas e explosões passam disso). O corte do risco é mais alto: só o miolo da fonte risca, e o traço sai fino
+const LN_RISCO=36, LN_RISCO_MAX=.55, LN_RISCO_COR=new THREE.Vector3(.20,.46,1);   // riscos horizontais: ganho, teto (para uma explosão grande não cobrir o horizonte) e cor
+const LN_BRILHO=.3;       // força do brilho suave
+const LN_TOM=.85;           // quanto o fogo estourado conserva a própria cor (0 = corte seco no branco)
+const LN_BOKEH=.0028, LN_OVAL=1.8;   // raio do desfoque de fundo (fração da altura da tela) e quanto ele é esticado na vertical
+const LN_FOCO=[2500,16000];          // o desfoque começa na primeira distância (m) e chega ao máximo na segunda
+const LN_MIRA=.9;          // quanto o desfoque é retirado do centro da tela, onde fica a mira
+const LN_DOF=[0,.6,1,1,1,1,.6,0,1,1];   // desfoque por câmera (índice de CAMS): nenhum nas de cabine
+const LN_BARRIL=.05, LN_CROMA=.0045; // distorção de barril e separação das cores nos cantos
+const LN_VINHETA=.30, LN_GRAO=.022;  // escurecimento dos cantos e grão de filme
+if(renderer.capabilities.isWebGL2) THREE.ShaderChunk.fog_fragment+='\n#ifdef USE_FOG\n#define LN_TETO 1.25\n#else\n#define LN_TETO 3.0\n#endif\n gl_FragColor.rgb=gl_FragColor.r+gl_FragColor.g+gl_FragColor.b<1e4?clamp(gl_FragColor.rgb,0.0,LN_TETO):vec3(0.0);\n';   // na tela comum a cor é cortada em 1; no alvo em ponto flutuante um reflexo gigante ou inválido viraria um pontinho branco ou preto. Só material sem névoa (fogo, clarões) passa muito do branco
+const LENS=renderer.capabilities.isWebGL2?(()=>{   // sem WebGL2 o jogo desenha direto na tela, sem a lente
+  const hdr=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float'), type=hdr?THREE.HalfFloatType:THREE.UnsignedByteType;
+  const opt={type,format:THREE.RGBAFormat,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:false}, low={...opt,depthBuffer:false};
+  const sc=LN_MSAA>0?new THREE.WebGLMultisampleRenderTarget(4,4,opt):new THREE.WebGLRenderTarget(4,4,opt); if(LN_MSAA>0) sc.samples=LN_MSAA;
+  sc.depthTexture=new THREE.DepthTexture(4,4,THREE.UnsignedIntType);
+  const T=()=>new THREE.WebGLRenderTarget(4,4,low), half=T(), bok=T(), bri=T(), sA=T(), sB=T(), sC=T(), bA=T(), bB=T();
+  const px=new THREE.Vector2(1,1), foc=new THREE.Vector2(1,2), asp={value:1}, dof={value:0};
+  const COC=`uniform sampler2D tD; uniform vec2 foc; uniform float asp;
+    float coc(vec2 uv){ float z=texture2D(tD,uv).x; z=${(camera.near*camera.far).toFixed(1)}/(${camera.far.toFixed(1)}-z*${(camera.far-camera.near).toFixed(1)});   // profundidade em metros
+      vec2 q=(uv-0.5)*vec2(asp,1.0); return smoothstep(foc.x,foc.y,z)*(1.0-${LN_MIRA.toFixed(3)}*exp(-dot(q,q)*14.0)); }
+    `, SAFE='vec3 ok(vec3 c){ return c.r+c.g+c.b<1e4?max(c,0.0):vec3(0.0); }   // descarta valores inválidos, que o borrão espalharia pela tela\n';
+  const mat=(uniforms,fragmentShader)=>new THREE.ShaderMaterial({uniforms,fragmentShader,depthTest:false,depthWrite:false,vertexShader:'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.0,1.0); }'});
+  const mHalf=mat({t:{value:sc.texture},tD:{value:sc.depthTexture},foc:{value:foc},asp,px:{value:px}},COC+SAFE+`uniform sampler2D t; uniform vec2 px; varying vec2 vUv;
+    void main(){ vec2 h=px*0.5; float a=min(min(coc(vUv+h),coc(vUv-h)),min(coc(vUv+vec2(h.x,-h.y)),coc(vUv+vec2(-h.x,h.y))));
+      gl_FragColor=vec4(ok(texture2D(t,vUv).rgb),a); }`);
+  const mBok=mat({t:{value:half.texture},asp},`uniform sampler2D t; uniform float asp; varying vec2 vUv;
+    void main(){ vec4 c=texture2D(t,vUv); float r=(c.a>0.02?mix(0.3,1.0,c.a):1.0)*${LN_BOKEH.toFixed(5)}; vec3 s=c.rgb*(c.a+0.001); float w=c.a+0.001;
+      for(int i=0;i<${LN_TAPS};i++){ float k=float(i), d=sqrt((k+0.5)/${LN_TAPS.toFixed(1)}), g=k*2.39996;                 // pontos em espiral dentro da oval
+        vec4 p=texture2D(t,vUv+vec2(cos(g)/asp,sin(g)*${LN_OVAL.toFixed(2)})*d*r);
+        float q=p.a*(1.0+0.5*min(max(p.r,max(p.g,p.b)),2.0)); s+=p.rgb*q; w+=q; }                                             // o que está em foco não vaza para o fundo; pontos claros pesam mais
+      gl_FragColor=vec4(s/w,1.0); }`);
+  const mBri=mat({t:{value:half.texture},px:{value:new THREE.Vector2()}},`uniform sampler2D t; uniform vec2 px; varying vec2 vUv;
+    void main(){ vec4 s=vec4(0.0);                                       // rgb = brilho, a = risco
+      for(int j=0;j<3;j++) for(int i=0;i<4;i++){ vec3 c=min(texture2D(t,vUv+(vec2(float(i),float(j))+0.5)/vec2(4.0,3.0)*px-px*0.5).rgb,vec3(6.0));
+        float b=max(c.r,max(c.g,c.b)); s+=vec4(c*max(b-${(hdr?LN_CORTE:.97).toFixed(3)},0.0)/max(b,0.001),max(b-${(hdr?LN_CORTE_RISCO:.98).toFixed(3)},0.0)); }
+      gl_FragColor=min(s/12.0,vec4(1.2)); }`);
+  const mBlur=mat({t:{value:null},d:{value:new THREE.Vector2()},fall:{value:.1}},`uniform sampler2D t; uniform vec2 d; uniform float fall; varying vec2 vUv;
+    void main(){ vec4 s=vec4(0.0); float w=0.0; for(int i=-4;i<=4;i++){ float k=float(i), g=exp(-k*k*fall); s+=texture2D(t,vUv+d*k)*g; w+=g; } gl_FragColor=s/w; }`);
+  const mFim=mat({t:{value:sc.texture},tB:{value:bok.texture},tG:{value:bB.texture},tS:{value:sA.texture},tL:{value:sC.texture},tD:{value:sc.depthTexture},foc:{value:foc},asp,dof,time:{value:0},cor:{value:LN_RISCO_COR}},COC+SAFE+`
+    uniform sampler2D t,tB,tG,tS,tL; uniform float dof,time; uniform vec3 cor; varying vec2 vUv;
+    void main(){ vec2 d=vUv*2.0-1.0; float r2=(d.x*d.x*asp*asp+d.y*d.y)/(asp*asp+1.0);
+      vec2 q=d*(1.0+${LN_BARRIL.toFixed(4)}*r2)*${(1/(1+LN_BARRIL+LN_CROMA)).toFixed(7)}, e=q*${LN_CROMA.toFixed(5)}*r2;   // mesma conta de lensWarp()
+      vec2 u=q*0.5+0.5, ur=(q+e)*0.5+0.5, ub=(q-e)*0.5+0.5;
+      vec3 c=ok(vec3(texture2D(t,ur).r,texture2D(t,u).g,texture2D(t,ub).b));
+      if(dof>0.0) c=mix(c,vec3(texture2D(tB,ur).r,texture2D(tB,u).g,texture2D(tB,ub).b),smoothstep(0.0,0.45,coc(u)*dof));
+      float m=max(c.r,max(c.g,c.b)); if(m>1.0) c=mix(min(c,1.0),c/m,${LN_TOM.toFixed(2)}*clamp((c.r-c.b)/m*2.5,0.0,1.0));   // fogo mais claro que o branco continua laranja em vez de estourar; sol e céu cortam no branco
+      c+=texture2D(tG,u).rgb*${LN_BRILHO.toFixed(3)};
+      float s=texture2D(tS,u).a*0.3+texture2D(tL,u).a; c+=(1.0-exp(-s*${LN_RISCO.toFixed(3)}))*${LN_RISCO_MAX.toFixed(3)}*cor;        // risco: miolo curto e forte + cauda longa
+      c=min(c,1.0)*(1.0-${LN_VINHETA.toFixed(3)}*smoothstep(0.25,1.15,r2));
+      float n=fract(sin(dot(floor(gl_FragCoord.xy/${DPR.toFixed(3)})+time,vec2(12.9898,78.233)))*43758.5453); c+=(n-0.5)*${LN_GRAO.toFixed(4)};
+      gl_FragColor=vec4(c,1.0); }`);
+  const quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),mFim); quad.frustumCulled=false; const qs=new THREE.Scene(); qs.add(quad); const qc=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+  const pass=(m,to)=>{ quad.material=m; renderer.setRenderTarget(to); renderer.render(qs,qc); };
+  const blur=(from,to,x,y,fall)=>{ mBlur.uniforms.t.value=from.texture; mBlur.uniforms.d.value.set(x/bri.width,y/bri.height); mBlur.uniforms.fall.value=fall; pass(mBlur,to); };
+  const sz=new THREE.Vector2();
+  return {
+    resize(){ renderer.getDrawingBufferSize(sz); const w=Math.max(2,sz.x), h=Math.max(2,sz.y), hw=w>>1, hh=h>>1, lw=Math.min(LN_W,hw), lh=clamp(Math.round(lw*h/w),2,LN_W);
+      sc.setSize(w,h); half.setSize(hw,hh); bok.setSize(hw,hh); for(const r of [bri,sA,sB,sC,bA,bB]) r.setSize(lw,lh);
+      px.set(1/w,1/h); mBri.uniforms.px.value.set(1/lw,1/lh); asp.value=w/h; },
+    render(mode,alvo){                                                      // alvo = quem a câmera mostra: o foco vai até bem depois dele
+      const f=Math.max(LN_FOCO[0],camera.position.distanceTo(alvo)*4); foc.set(f,f*LN_FOCO[1]/LN_FOCO[0]); dof.value=LN_DOF[mode]||0; mFim.uniforms.time.value=(performance.now()*.06|0)%97;
+      renderer.setRenderTarget(sc); renderer.render(scene,camera);
+      renderer.info.autoReset=false;                                        // os passos da lente somam às contagens da cena (usadas na medição) em vez de zerá-las
+      pass(mHalf,half); if(dof.value>0) pass(mBok,bok); pass(mBri,bri);
+      blur(bri,sA,1,0,.1); blur(sA,sB,3,0,.08); blur(sB,sA,8,0,.08); blur(sA,sC,20,0,.12); blur(bri,sA,1.5,0,.12);   // cada passada alarga a anterior; sA termina com o miolo do risco
+      blur(bri,bA,1.6,0,.14); blur(bA,bB,0,1.6,.14);
+      pass(mFim,null);                                                      // termina com a tela ligada: o sync da medição lê dela
+      renderer.info.autoReset=true;
+    }
+  };
+})():null;
+const LN_FOGO=LENS?2.6:1;  // clarão do pós-combustor e do motor dos mísseis: mais claro que o branco, para riscar na lente
+function lensWarp(p){                                                       // posição da cena (-1..1) → posição na tela depois do barril: inversa da conta do shader, por Newton
+  if(!LENS) return p;
+  const a=camera.aspect, R=Math.sqrt((p.x*p.x*a*a+p.y*p.y)/(a*a+1)); if(R<1e-6||!isFinite(R)) return p;
+  const n=1+LN_BARRIL+LN_CROMA; let s=R; for(let i=0;i<8;i++) s-=(s*(1+LN_BARRIL*s*s)-R*n)/(1+3*LN_BARRIL*s*s);
+  p.x*=s/R; p.y*=s/R; return p;
+}
+function lensUnwarp(p){                                                     // posição na tela → posição da cena (cliques no terreno)
+  if(!LENS) return p;
+  const a=camera.aspect, k=(1+LN_BARRIL*(p.x*p.x*a*a+p.y*p.y)/(a*a+1))/(1+LN_BARRIL+LN_CROMA); p.x*=k; p.y*=k; return p;
+}
 
 /* ---------- terreno ---------- */
 function hsh(i,j){ let n=(Math.imul(i,374761393)+Math.imul(j,668265263))|0; n=Math.imul(n^(n>>>13),1274126177); return ((n^(n>>>16))>>>0)/4294967296; }
@@ -312,7 +404,7 @@ let seaMat=null;
         foam=clamp(foam,0.0,1.0)*0.75; c=mix(c,vec3(0.94,0.96,0.97),foam);
         float fog=smoothstep(3500.0,27000.0,dist); c=mix(c,fogColor,fog);
         float a=mix(0.94,0.55,shallow); a=max(max(a,fr),max(fog,max(foam,min(spec,1.0))));
-        gl_FragColor=vec4(c,a); }`});
+        gl_FragColor=vec4(min(c,1.65),a); }`});                    // teto: cada faísca do sol na água não vira um risco forte na lente
   const sea=new THREE.Mesh(sg,seaMat);
   sea.renderOrder=1; scene.add(sea);
   // NUVENS: cada cúmulo é um aglomerado de tufos (sprites). Três texturas de tufo com borda esgarçada; a cor de cada tufo
@@ -1293,7 +1385,7 @@ function missileModel(en){
   const b=cyl(.28,.28,4.4,12,body); b.rotation.x=Math.PI/2; g.add(b);
   const n=new THREE.Mesh(new THREE.ConeGeometry(.28,1.2,12),dk); n.rotation.x=-Math.PI/2; n.position.z=-2.8; g.add(n);
   g.add(box(1.7,.05,.9,dk,0,0,1.75)); g.add(box(.05,1.7,.9,dk,0,0,1.75)); g.add(box(1.0,.05,.5,dk,0,0,-.6)); g.add(box(.05,1.0,.5,dk,0,0,-.6));
-  g.add(glowSprite(0xffb060,0,0,2.6,3.2)); g.scale.setScalar(1.4); return g;
+  { const gl=glowSprite(0xffb060,0,0,2.6,3.2); gl.material.color.multiplyScalar(LN_FOGO); g.add(gl); } g.scale.setScalar(1.4); return g;
 }
 function launch(owner,target,cfg,dir,kind){
   const mesh=missileModel(kind==='en');
@@ -1495,7 +1587,7 @@ let freeTrack=false;   // câmera livre parada num ponto do terreno, acompanhand
 const freeAim=()=>{ _v.copy(P.pos).sub(freeP).normalize(); freeYaw=Math.atan2(_v.x,-_v.z); freePitch=clamp(Math.asin(clamp(_v.y,-1,1)),-1.5,1.5); };
 // Duplo clique na câmera livre: acha o ponto do terreno debaixo do cursor (marcha ao longo do raio da câmera), leva a câmera para 15 m acima dele e aponta para o avião
 function freeGoTo(cx,cy){
-  const r=glc.getBoundingClientRect(), o=camera.position, d=_v2.set((cx-r.left)/r.width*2-1,1-(cy-r.top)/r.height*2,.5).unproject(camera).sub(o).normalize();
+  const r=glc.getBoundingClientRect(), o=camera.position, d=lensUnwarp(_v2.set((cx-r.left)/r.width*2-1,1-(cy-r.top)/r.height*2,.5)).unproject(camera).sub(o).normalize();
   let t0=0, t=0, hit=false;
   while(t<70000){ t0=t; t+=Math.max(4,t*.01); if(o.y+d.y*t<ground(o.x+d.x*t,o.z+d.z*t)){ hit=true; break; } }
   if(!hit) return false;                                                                    // céu: nada a fazer
@@ -1709,7 +1801,7 @@ const _sq=new Q(), _sx=new V3(1,0,0);
 function flameUpd(){ const pw=sstep(.88,1,P.eng===undefined?P.thr:P.eng); FLT.value=mTime; FLP.value=pw;
   const len=(.55+.45*pw)*(1+Math.min(Math.max(P.pos.y,0),15000)/30000)*(1+.05*Math.sin(mTime*23)+.03*Math.sin(mTime*61));
   for(const f of P.mesh.userData.flames){ f.visible=pw>.01; f.scale.z=len;
-    if(!f.userData.gl){ const g=new THREE.Sprite(new THREE.SpriteMaterial({map:glowT,color:0xffb265,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending})); g.position.z=.12; g.renderOrder=3; f.add(g); f.userData.gl=g; }   // clarão na boca do bocal
+    if(!f.userData.gl){ const g=new THREE.Sprite(new THREE.SpriteMaterial({map:glowT,color:0xffb265,transparent:true,depthWrite:false,fog:false,blending:THREE.AdditiveBlending})); g.material.color.multiplyScalar(LN_FOGO); g.position.z=.12; g.renderOrder=3; f.add(g); f.userData.gl=g; }   // clarão na boca do bocal
     const g=f.userData.gl, k=1.5+.12*Math.sin(mTime*37); g.scale.set(k,k/len,1); g.material.opacity=.85*pw; } }
 function moveSurfaces(dt,pitch,roll,yaw){ const S=P.mesh.userData.surf; if(!S) return;
   const k=Math.min(1,dt*9), fb=clamp(1.25-P.speed/420,.4,1), brake=Math.max(P.onGround&&P.thr<.05&&P.speed>12?1:0,P.brk||0), fl=(1-P.gearT)*.36, rd=(yaw+roll*.25)*.45*fb;
@@ -2061,7 +2153,7 @@ function updateCamera(dt){
 let Wd=0,Ht=0,U=1;
 const C_HUD='#8dffc0',C_WARN='#ff5a4a',C_ALLY='#6cc6ff',C_GND='#ffb347';
 function resize(){
-  Wd=innerWidth; Ht=innerHeight; renderer.setSize(Wd,Ht,false);
+  Wd=innerWidth; Ht=innerHeight; renderer.setSize(Wd,Ht,false); if(LENS) LENS.resize();
   camera.aspect=Wd/Ht; camera.updateProjectionMatrix();
   hudc.width=Wd*DPR; hudc.height=Ht*DPR; U=clamp(Math.min(Wd,Ht)/560,.62,1.35);
 }
@@ -2070,7 +2162,7 @@ const txt=(s,x,y,size,col,al)=>{ hx.font='600 '+Math.round(size*U)+'px ui-monosp
 const _p=new V3();
 function project(pos){
   _p.copy(pos).applyMatrix4(camera.matrixWorldInverse); const front=_p.z<0, cx=_p.x, cy=_p.y;
-  _p.copy(pos).project(camera);
+  lensWarp(_p.copy(pos).project(camera));
   return {x:(_p.x+1)/2*Wd,y:(1-_p.y)/2*Ht,front,cx,cy,on:front&&Math.abs(_p.x)<1&&Math.abs(_p.y)<1};
 }
 /* Câmera HUD: simbologia de voo em traço fino sobre a visão do piloto. A escada de arfagem e o horizonte são projetados no mundo
@@ -2475,7 +2567,7 @@ function step(dt){
   skyDome.position.copy(camera.position);
   sun.position.copy(P.pos).addScaledVector(SUN,70); sun.target.position.copy(P.pos); sun.target.updateMatrixWorld();
   if(seaMat){ seaMat.uniforms.time.value=(performance.now()/1000)%3600; seaMat.uniforms.camPos.value.copy(camera.position); }
-  if(!window.__noRender){ renderer.render(scene,camera); drawHUD(mode); if(REP.on) repHud(); }
+  if(!window.__noRender){ if(LENS) LENS.render(mode,mode===3&&camTg?camTg.pos:mode===4&&lastWeapon?lastWeapon.pos:P.pos); else renderer.render(scene,camera); drawHUD(mode); if(REP.on) repHud(); }
 }
 let last=performance.now();
 function loop(now){
