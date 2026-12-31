@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Céu de Aço</title>
-<meta name="claude:search" content="Céu de Aço é um jogo original de combate aéreo em 3D para navegador. O jogador pilota um caça, decola e pousa na base, alterna entre oito câmeras, trava alvos no radar e cumpre quatro missões (interceptação, ataque ao solo, escolta e ataque naval), além de um voo livre. Cenário de cânions, rios e lago, com HUD verde; funciona com teclado ou toque. Simulador de voo arcade, jogo de avião, dogfight.">
+<meta name="claude:search" content="Céu de Aço é um jogo original de combate aéreo em 3D para navegador. O jogador pilota um caça, decola e pousa na base, alterna entre oito câmeras, trava alvos no radar e cumpre quatro missões (interceptação, ataque ao solo, escolta e ataque naval), além de um voo livre. Cenário de serras, vales, rios e lago, com HUD verde; funciona com teclado ou toque. Simulador de voo arcade, jogo de avião, dogfight.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
 :root{--hud:#8dffc0;--bg:#0b1620;--card:rgba(9,20,30,.9);--line:rgba(141,255,192,.35);--warn:#ff5a4a}
@@ -148,26 +148,58 @@ function vnoise(x,z){
   const a=hsh(xi,zi),b=hsh(xi+1,zi),c=hsh(xi,zi+1),d=hsh(xi+1,zi+1); return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;
 }
 const fbm=(x,z)=>vnoise(x,z)*.5+vnoise(x*2.1+7.3,z*2.1+3.1)*.25+vnoise(x*4.3+1.7,z*4.3+9.2)*.125;
-const TS=56000, GN=512, SEG=TS/GN;
+// TERRENO FRACTAL — constantes de qualidade. GN: células por lado da malha (múltiplo de TILE); dobrar dá detalhe duas vezes mais fino, mas quadruplica memória e tempo de abertura.
+// OCT: oitavas do relevo, a última perto de 2 células da malha (mais que isso só vira serrilhado). LOD_D: distâncias (m) em que cada bloco cai para 1/2 e 1/4 da resolução.
+const TS=56000, GN=1024, SEG=TS/GN, OCT=7, TILE=64, LOD_D=[7000,15000];
 const sstep=(a,b,v)=>{ const t=clamp((v-a)/(b-a),0,1); return t*t*(3-2*t); };
 const mix3=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+// ruído de gradiente: devolve o valor (cerca de -.7 a .7) e deixa a inclinação em gnX e gnZ
+const GRC=new Float64Array(256), GRS=new Float64Array(256); for(let i=0;i<256;i++){ GRC[i]=Math.cos(i*Math.PI/128); GRS[i]=Math.sin(i*Math.PI/128); }
+let gnX=0, gnZ=0;
+function gnoise(x,z){
+  const xi=Math.floor(x),zi=Math.floor(z),fx=x-xi,fz=z-zi, u=fx*fx*fx*(fx*(fx*6-15)+10), v=fz*fz*fz*(fz*(fz*6-15)+10), du=30*fx*fx*(fx*(fx-2)+1), dv=30*fz*fz*(fz*(fz-2)+1);
+  const ia=hsh(xi,zi)*256|0, ib=hsh(xi+1,zi)*256|0, ic=hsh(xi,zi+1)*256|0, id=hsh(xi+1,zi+1)*256|0;
+  const a=GRC[ia]*fx+GRS[ia]*fz, b=GRC[ib]*(fx-1)+GRS[ib]*fz, c=GRC[ic]*fx+GRS[ic]*(fz-1), d=GRC[id]*(fx-1)+GRS[id]*(fz-1), k=a-b-c+d;
+  gnX=GRC[ia]+(GRC[ib]-GRC[ia])*u+(GRC[ic]-GRC[ia])*v+(GRC[ia]-GRC[ib]-GRC[ic]+GRC[id])*u*v+du*(b-a+k*v);
+  gnZ=GRS[ia]+(GRS[ib]-GRS[ia])*u+(GRS[ic]-GRS[ia])*v+(GRS[ia]-GRS[ib]-GRS[ic]+GRS[id])*u*v+dv*(c-a+k*u);
+  return a+(b-a)*u+(c-a)*v+k*u*v;
+}
+// fBm com erosão: cada oitava é girada e pesa menos onde a encosta já é íngreme; os vales ficam lisos e as encostas, sulcadas
+function fbmEro(x,z,oct){
+  let h=0,a=1,dx=0,dz=0,c=1,s=0;                                               // (c,s): giro acumulado, para trazer a inclinação de volta aos eixos do mapa
+  for(let o=0;o<oct;o++){ const n=gnoise(x,z); dx+=(gnX*c+gnZ*s)*.45; dz+=(gnZ*c-gnX*s)*.45; h+=a*n/(1+dx*dx+dz*dz);
+    const X=(.8*x-.6*z)*2.03+17.3, Z=(.6*x+.8*z)*2.03-9.1; x=X; z=Z; const C=c*.8-s*.6; s=s*.8+c*.6; c=C; a*=.53; }
+  return h;
+}
+// fBm de cristas ("ridged"): dobra o ruído em torno do zero e faz as cristas menores nascerem em cima das maiores (0 a 1)
+function fbmRid(x,z,oct){
+  let h=0,a=.56,w=1;
+  for(let o=0;o<oct;o++){ let r=1-Math.min(1,Math.abs(gnoise(x,z))*1.7); r*=r*w; h+=a*r; w=Math.min(1,r*1.6);
+    const X=(.8*x-.6*z)*2.07-5.7, Z=(.6*x+.8*z)*2.07+13.9; x=X; z=Z; a*=.5; }
+  return h;
+}
+const valley=(r,w)=>{ const t=clamp((r-.0115)/w,0,1); return 1-Math.pow(1-t,2.2); };   // perfil do vale: 0 no leito do rio, sobe firme na margem e suaviza até a serra
 function Hraw(x,z){
-  // MAPA DE CÂNIONS: planalto alto e irregular, cortado por um cânion principal sinuoso e por afluentes,
-  // com paredões em degraus, serras acima do planalto, um lago e dois vales planos (base e complexo inimigo)
+  // MAPA FRACTAL: serras de cristas ramificadas e colinas erodidas, cortadas pela mesma rede de rios (e, portanto, a mesma costa) do mapa de cânions,
+  // com um lago e dois vales planos (base e complexo inimigo)
   const wx=x+(fbm(x/5200+3.1,z/5200+8.7)-.44)*2600, wz=z+(fbm(x/5200+11.3,z/5200+1.9)-.44)*2600;
-  let plateau=650+(fbm(x/7000+1.3,z/7000+5.1)-.44)*1250+(fbm(x/1700+9,z/1700+4)-.44)*280;
-  const rg=1-Math.abs(2*vnoise(x/4200+7.7,z/4200+2.2)-1);                       // cristas de serra
-  plateau+=rg*rg*520*sstep(.42,.62,fbm(x/9000+40,z/9000+13)/.875);
-  const r1=Math.abs(fbm(wx/9000+20.5,wz/9000+7.7)/.875-.5), r2=Math.abs(fbm(wx/5500+4.2,wz/5500+31.4)/.875-.5);
-  const c=Math.min(sstep(.008,.06,r1),.3+.7*sstep(.008,.06,r2));              // 0 no leito do rio, 1 no planalto
-  let h=plateau*c-45*(1-c);
-  if(h>0){ const th=170,k=h/th,f=Math.floor(k); h=h*.42+(f+sstep(.3,.7,k-f))*th*.58; }   // patamares (mesas)
-  let d=Math.hypot(x-4600,z+9600); h+=(-130-h)*sstep(4300,2500,d);              // lago
-  d=Math.hypot(x,z-12500); h+=(110-h)*sstep(1500,850,d);                        // vale da base aliada
-  h+=(125-h)*.92*sstep(1000,450,Math.abs(x))*sstep(7200,9200,z)*(1-sstep(12300,13300,z));   // corredor de saída da pista, rumo norte
-  d=Math.hypot(x+3000,z+9000); h+=(140-h)*sstep(1900,1150,d);                   // vale do complexo inimigo
+  const sh=gnoise(x/900+3.3,z/900+6.1)*.006+gnoise(x/370+8.2,z/370+1.4)*.003+gnoise(x/160+2.9,z/160+7.7)*.0015;   // recorte fino da costa
+  const r1=Math.abs(fbm(wx/9000+20.5,wz/9000+7.7)/.875-.5)+sh, r2=Math.abs(fbm(wx/5500+4.2,wz/5500+31.4)/.875-.5)+sh;
+  const c=Math.min(valley(r1,.13),.3+.7*valley(r2,.12));                        // 0 no leito do rio, 1 longe dele
+  // distorção de domínio: empurra o ponto antes de ler o ruído, para as serras fazerem curva em vez de seguir a grade
+  const qx=x+gnoise(x/5200+1.7,z/5200+9.2)*1900+gnoise(x/1300+4.4,z/1300+2.6)*260, qz=z+gnoise(x/5200+8.3,z/5200+2.8)*1900+gnoise(x/1300+7.1,z/1300+5.9)*260;
+  const low=fbm(x/12000+1.3,z/12000+5.1)/.875, mt=sstep(.3,.6,low);           // onde ficam as serras e onde ficam as colinas
+  const hills=120+low*420+fbmEro(qx/3600+31,qz/3600+12,OCT-1)*520;
+  const ridge=fbmRid(qx/5600+5.2,qz/5600+3.4,OCT), spur=fbmRid(qx/1500+2.4,qz/1500+8.8,OCT-3);   // serras grandes e, por cima, contrafortes e ravinas
+  let h=Math.max(60,hills+ridge*(420+1180*mt)+(spur-.4)*(260+400*mt))*c-45*(1-c);
+  if(h>1150) h=1150+560*(1-Math.exp(-(h-1150)/560));                           // os cumes se achatam aos poucos, sem passar de 1.710 m
+  h*=1-.4*sstep(2600,900,Math.abs(x))*sstep(13000,15000,z);                     // serra mais baixa ao sul da pista, no caminho de quem vem pousar
+  let d=Math.hypot(x-4600,z+9600); h+=(-130-h)*sstep(4300,2500,d+(gnoise(x/2600+6.1,z/2600+4.7)*1100+gnoise(x/900+3.3,z/900+6.1)*420+gnoise(x/370+8.2,z/370+1.4)*160));     // lago
+  d=Math.hypot(x,z-12500); h+=(110-h)*sstep(1700,900,d);                        // vale da base aliada
+  h+=(118-h)*.95*sstep(1300,450,Math.abs(x))*sstep(6600,9200,z)*(1-sstep(12300,13300,z));   // corredor de saída da pista, rumo norte
+  d=Math.hypot(x+3000,z+9000); h+=(140-h)*sstep(2300,1200,d);                   // vale do complexo inimigo
   h+=(-200-h)*sstep(25000,27500,Math.max(Math.abs(x),Math.abs(z)));             // borda do mundo
-  return Math.min(h,1750);
+  return h;
 }
 let HF=null;
 function H(x,z){
@@ -175,7 +207,7 @@ function H(x,z){
   if(!HF) return Hraw(x,z);
   const fx=(x+TS/2)/SEG, fz=(z+TS/2)/SEG; if(fx<0||fz<0||fx>=GN||fz>=GN) return -200;
   const i=fx|0,j=fz|0,u=fx-i,v=fz-j,k=j*(GN+1)+i, a=HF[k],b=HF[k+1],c2=HF[k+GN+1],d=HF[k+GN+2];
-  return a+(b-a)*u+(c2-a)*v+(a-b-c2+d)*u*v;
+  return u+v<1?a+(b-a)*u+(c2-a)*v:d+(c2-d)*(1-u)+(b-d)*(1-v);                    // os mesmos dois triângulos que a placa desenha em cada célula
 }
 const ground=(x,z)=>Math.max(0,H(x,z));
 const slopeAt=(x,z)=>Math.hypot(H(x+60,z)-H(x-60,z),H(x,z+60)-H(x,z-60))/120;
@@ -202,13 +234,11 @@ function groundTexture(){
 }
 let seaMat=null;
 (function buildWorld(){
-  const g=new THREE.PlaneGeometry(TS,TS,GN,GN); g.rotateX(-Math.PI/2);
-  const p=g.attributes.position, n=p.count, col=new Float32Array(n*3), shade=new Float32Array(n), hf=new Float32Array(n);
-  for(let i=0;i<n;i++) hf[i]=Hraw(p.getX(i),p.getZ(i));
+  const M1=GN+1, hf=new Float32Array(M1*M1);
+  for(let j=0;j<M1;j++) for(let i=0;i<M1;i++) hf[j*M1+i]=Math.max(-220,Hraw(i*SEG-TS/2,j*SEG-TS/2));
   HF=hf;
   const SAND=[.80,.74,.56],SOIL=[.66,.50,.33],DRY=[.58,.54,.31],GRASS=[.34,.48,.22],SCRUB=[.42,.46,.27],WOOD=[.14,.27,.13],SNOW=[.95,.96,.98],DEEP=[.07,.26,.38];
-  for(let i=0;i<n;i++){
-    const x=p.getX(i),z=p.getZ(i),h=hf[i]; p.setY(i,Math.max(h,-220));
+  const tint=(x,z,h)=>{                                                         // cor do chão num ponto
     let c;
     if(h<0) c=mix3(SAND,DEEP,sstep(0,-110,h));
     else{
@@ -220,18 +250,19 @@ let seaMat=null;
       c=mix3(c,SNOW,sstep(1480,1640,h+fbm(x/500,z/500)*100)*(1-sstep(.5,.9,sl)));
       c=mix3(SAND,c,sstep(3,16,h));
     }
-    col[i*3]=c[0]; col[i*3+1]=c[1]; col[i*3+2]=c[2];
+    return c;
+  };
+  const shadeAt=(x,z,h)=>{
     // sombra projetada pelo relevo (sol fixo): marcha em direção ao sol procurando um paredão no caminho
     let occ=0; const y0=Math.max(h,0)+10;
     for(let k=1;k<=16&&occ<1;k++){ const t=k*105, o=(H(x+SUN.x*t,z+SUN.z*t)-(y0+SUN.y*t))/45; if(o>occ) occ=o; }
-    shade[i]=1-.5*clamp(occ,0,1);
-  }
-  g.setAttribute('color',new THREE.BufferAttribute(col,3)); g.setAttribute('shade',new THREE.BufferAttribute(shade,1)); g.computeVertexNormals();
+    return 1-.5*clamp(occ,0,1);
+  };
   const tm=new THREE.MeshPhongMaterial({vertexColors:true,map:groundTexture(),shininess:2,specular:0x000000});
   tm.onBeforeCompile=sh=>{
     // rocha em camadas calculada por pixel (pela altura real e pela inclinação), para os paredões terem estratos nítidos
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float shade; varying float vShade; varying vec3 vWp; varying vec3 vWn;')
-      .replace('#include <begin_vertex>','#include <begin_vertex>\nvShade=shade; vWp=position; vWn=normal;');
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvShade=shade; vWp=(modelMatrix*vec4(position,1.0)).xyz; vWn=normal;');
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying float vShade; varying vec3 vWp; varying vec3 vWn;')
       .replace('#include <color_fragment>',`#include <color_fragment>
       { vec3 nW=normalize(vWn); float sl=1.0-nW.y;
@@ -239,26 +270,70 @@ let seaMat=null;
         // paredões: a textura é projetada de lado (não de cima), para não esticar na rocha em pé
         vec2 bw=nW.xz*nW.xz; bw/=max(bw.x+bw.y,1e-4);
         vec3 side=texture2D(map,vWp.zy*vec2(0.0023,0.0037)).rgb*bw.x+texture2D(map,vWp.xy*vec2(0.0023,0.0037)).rgb*bw.y;
-        float streak=texture2D(map,vec2((vWp.x+vWp.z)*0.0085,vWp.y*0.0007)).r;                // escorridos verticais de erosão e água
-        float st=vWp.y*0.03+n1*4.0;
+        float streak=texture2D(map,vec2((vWp.x+vWp.z)*0.0085,vWp.y*0.0007)).r; streak=mix(0.72,streak,smoothstep(0.3,0.5,sl));                // escorridos verticais de erosão e água
+        float n2=texture2D(map,vWp.xz*0.00009+0.37).r, st=vWp.y*0.026+dot(vWp.xz,vec2(0.0031,-0.0019))+n1*5.0+n2*16.0;   // camadas dobradas e inclinadas, como em serra
         float b1=smoothstep(0.3,0.7,sin(st)*0.5+0.5), b2=smoothstep(0.4,0.6,sin(st*2.7+1.3)*0.5+0.5), b3=sin(st*8.3+n1*5.0)*0.5+0.5;
         vec3 rock=mix(vec3(0.60,0.33,0.22),vec3(0.84,0.64,0.45),b1); rock=mix(rock,vec3(0.45,0.26,0.19),b2*0.45);
         rock*=0.9+0.2*b3;                                                                      // camadas finas dentro das camadas grossas
         rock=mix(rock,vec3(0.93,0.86,0.72),smoothstep(0.86,0.97,sin(st*1.31+2.0)*0.5+0.5)*0.55);   // faixas claras de calcário
         rock*=1.0-0.2*smoothstep(0.34,0.0,abs(sin(st*2.7+1.3)));                               // frestas escuras entre as camadas
+        // rocha maciça (cinza-parda) domina; as camadas só aparecem em manchas, para as faixas não esconderem a forma das serras
+        vec3 mass=mix(vec3(0.30,0.265,0.235),vec3(0.50,0.435,0.365),smoothstep(0.3,0.8,texture2D(map,vWp.xz*0.0019).r*0.6+n1*0.4)); mass=mix(mass,vec3(0.47,0.465,0.46),smoothstep(500.0,1300.0,vWp.y)*0.7);
+        rock=mix(rock,mass,0.62+0.33*smoothstep(0.45,0.75,n2*0.5+n1*0.5));
         rock=mix(rock,vec3(0.70,0.68,0.64),smoothstep(1250.0,1600.0,vWp.y)*0.6);
         rock=mix(rock,vec3(0.30,0.33,0.30),smoothstep(6.0,-30.0,vWp.y)*0.7);
-        rock*=side*1.12*(0.74+0.5*streak);
+        rock*=mix(vec3(0.86),side,0.35)*1.12*(0.74+0.5*streak);
         rock=mix(rock,rock*vec3(0.62,0.6,0.62),smoothstep(0.55,0.75,streak)*smoothstep(0.45,0.7,sl)*0.6);   // verniz escuro nos trechos mais em pé
         // terreno suave: manchas largas de tom (mais seco / mais verde) para quebrar a repetição da textura
         vec3 soft=diffuseColor.rgb*(0.8+0.42*n1); soft=mix(soft,soft*vec3(1.12,1.04,0.8),smoothstep(0.45,0.7,texture2D(map,vWp.xz*0.0011).g)*0.5);
         soft*=mix(gr,vec3(1.0),0.35);
         diffuseColor.rgb=mix(soft,rock,smoothstep(0.15,0.33,sl));
-        diffuseColor.rgb*=mix(1.0,fine*1.25,0.45)*vShade; }`);
+        float rk=smoothstep(0.15,0.33,sl);
+        #ifdef USE_BUMPMAP
+          diffuseColor.rgb*=mix(1.0,0.2+1.6*detH(vWp),0.25+0.65*rk);                              // fundo das ravinas mais escuro, arestas mais claras
+        #endif
+        diffuseColor.rgb*=mix(1.0,fine*1.25,0.45-0.35*rk)*vShade; }`)
+      // DETALHE FRACTAL POR PIXEL: continua o relevo abaixo do tamanho da célula (55 m), com a mesma textura de ruído em três escalas (DET_L, em metros).
+      // Só muda a luz e a cor, não a altura: a colisão segue a malha. DET_H = altura aparente (m) do detalhe; 0 desliga. No celular não há bumpMap e isto fica de fora.
+      .replace('#include <bumpmap_pars_fragment>',THREE.ShaderChunk.bumpmap_pars_fragment.replace('vec2 dHdxy_fwd()','vec2 dHdxy_orig()')+`
+      #ifdef USE_BUMPMAP
+        #define DET_H 64.0
+        #define DET_L vec3(760.0,197.0,53.0)
+        float detH(vec3 p){ vec2 q=p.xz;
+          return texture2D(bumpMap,q/DET_L.x).r*0.58+texture2D(bumpMap,q.yx/DET_L.y).r*0.28+texture2D(bumpMap,q/DET_L.z).r*0.14; }
+        vec2 dHdxy_fwd(){ float k=DET_H*(0.22+0.78*smoothstep(0.03,0.3,1.0-normalize(vWn).y)), h=detH(vWp);
+          return vec2(detH(vWp+dFdx(vWp))-h,detH(vWp+dFdy(vWp))-h)*k; }
+      #endif`);
   };
-  { const tmesh=new THREE.Mesh(g,tm); tmesh.receiveShadow=true; scene.add(tmesh); }   // o terreno recebe a sombra do avião
+  // MALHA EM BLOCOS: cada bloco tem os pontos na resolução cheia e três listas de triângulos (cheia, 1/2 e 1/4); o THREE.LOD escolhe pela distância da câmera
+  // e os blocos fora da vista não são desenhados. Uma "saia" pendurada na borda tapa as frestas entre blocos de resoluções diferentes.
+  const T1=TILE+1, rim=k=>{ const s=k/TILE|0, r=k%TILE; return s===0?r:s===1?r*T1+TILE:s===2?TILE*T1+TILE-r:(TILE-r)*T1; };   // k-ésimo ponto da borda do bloco, em volta
+  const idxs=[1,2,4].map(st=>{ const ix=[], at=(i,j)=>j*T1+i;
+    for(let j=0;j<TILE;j+=st) for(let i=0;i<TILE;i+=st) ix.push(at(i,j),at(i,j+st),at(i+st,j),at(i,j+st),at(i+st,j+st),at(i+st,j));
+    for(let k=0;k<4*TILE;k+=st){ const k2=(k+st)%(4*TILE), a=rim(k), b=rim(k2), A=T1*T1+k, B=T1*T1+k2; ix.push(a,b,A,b,B,A); }
+    return new THREE.BufferAttribute(new Uint16Array(ix),1); });
+  for(let tj=0;tj<GN/TILE;tj++) for(let ti=0;ti<GN/TILE;ti++){
+    const n=T1*T1+4*TILE, pos=new Float32Array(n*3), nor=new Float32Array(n*3), col=new Float32Array(n*3), uv=new Float32Array(n*2), shade=new Float32Array(n);
+    const ox=(ti+.5)*TILE*SEG-TS/2, oz=(tj+.5)*TILE*SEG-TS/2;                    // centro do bloco: os pontos são relativos a ele (o LOD mede a distância até lá)
+    for(let q=0;q<n;q++){
+      const v=q<T1*T1?q:rim(q-T1*T1);
+      if(v!==q){                                                               // ponto da saia: cópia do ponto da borda, mais embaixo
+        for(let k=0;k<3;k++){ pos[q*3+k]=pos[v*3+k]; nor[q*3+k]=nor[v*3+k]; col[q*3+k]=col[v*3+k]; } pos[q*3+1]-=150; uv[q*2]=uv[v*2]; uv[q*2+1]=uv[v*2+1]; shade[q]=shade[v]; continue; }
+      const i=ti*TILE+q%T1, j=tj*TILE+(q/T1|0), x=i*SEG-TS/2, z=j*SEG-TS/2, h=hf[j*M1+i];
+      pos[q*3]=x-ox; pos[q*3+1]=h; pos[q*3+2]=z-oz; uv[q*2]=i/GN; uv[q*2+1]=1-j/GN;
+      const nx=hf[j*M1+Math.max(0,i-1)]-hf[j*M1+Math.min(GN,i+1)], nz=hf[Math.max(0,j-1)*M1+i]-hf[Math.min(GN,j+1)*M1+i], l=1/Math.hypot(nx,2*SEG,nz);
+      nor[q*3]=nx*l; nor[q*3+1]=2*SEG*l; nor[q*3+2]=nz*l;
+      const c=tint(x,z,h); col[q*3]=c[0]; col[q*3+1]=c[1]; col[q*3+2]=c[2]; shade[q]=h<-60?1:shadeAt(x,z,h);
+    }
+    const at={position:new THREE.BufferAttribute(pos,3),normal:new THREE.BufferAttribute(nor,3),color:new THREE.BufferAttribute(col,3),uv:new THREE.BufferAttribute(uv,2),shade:new THREE.BufferAttribute(shade,1)};
+    const lod=new THREE.LOD(); lod.position.set(ox,0,oz); let bs=null;
+    idxs.forEach((ix,k)=>{ const g=new THREE.BufferGeometry(); for(const a in at) g.setAttribute(a,at[a]); g.setIndex(ix);
+      if(!bs){ g.computeBoundingSphere(); bs=g.boundingSphere; } else g.boundingSphere=bs;
+      const m=new THREE.Mesh(g,tm); m.receiveShadow=true; lod.addLevel(m,k?LOD_D[k-1]:0); });   // o terreno recebe a sombra do avião
+    scene.add(lod);
+  }
   // mapa de alturas para o mar saber onde é raso e onde fica a linha da costa
-  const HN=512, hd=new Uint8Array(HN*HN*4);
+  const HN=1024, hd=new Uint8Array(HN*HN*4);
   for(let j=0;j<HN;j++) for(let i=0;i<HN;i++){ const v=clamp((H((i+.5)/HN*TS-TS/2,(j+.5)/HN*TS-TS/2)+200)/400,0,1)*255; hd[(j*HN+i)*4]=v; hd[(j*HN+i)*4+3]=255; }
   const htex=new THREE.DataTexture(hd,HN,HN,THREE.RGBAFormat); htex.magFilter=htex.minFilter=THREE.LinearFilter; htex.needsUpdate=true;
   const sg=new THREE.PlaneGeometry(160000,160000); sg.rotateX(-Math.PI/2);
@@ -275,7 +350,7 @@ let seaMat=null;
   if(!(window.matchMedia&&matchMedia('(pointer:coarse)').matches)){   // relevo por pixel na luz do terreno; no celular fica de fora para não pesar
     const bd=new Uint8Array(NS*NS*4); for(let i=0;i<NS*NS;i++){ const v=clamp(nh[i]/2.09,0,1)*255; bd[i*4]=bd[i*4+1]=bd[i*4+2]=v; bd[i*4+3]=255; }
     const btex=new THREE.DataTexture(bd,NS,NS,THREE.RGBAFormat); btex.wrapS=btex.wrapT=THREE.RepeatWrapping; btex.magFilter=THREE.LinearFilter; btex.minFilter=THREE.LinearMipmapLinearFilter; btex.generateMipmaps=true; btex.needsUpdate=true;
-    tm.bumpMap=btex; tm.bumpScale=7; tm.needsUpdate=true; }
+    tm.bumpMap=btex; tm.needsUpdate=true; }
   const ntex=new THREE.DataTexture(nd,NS,NS,THREE.RGBAFormat); ntex.wrapS=ntex.wrapT=THREE.RepeatWrapping; ntex.magFilter=THREE.LinearFilter; ntex.minFilter=THREE.LinearMipmapLinearFilter; ntex.generateMipmaps=true; ntex.needsUpdate=true;
   seaMat=new THREE.ShaderMaterial({transparent:true,fog:false,
     uniforms:{time:{value:0},sunDir:{value:SUN},camPos:{value:new THREE.Vector3()},fogColor:{value:new THREE.Color(SKY)},hmap:{value:htex},nmap:{value:ntex},span:{value:TS}},
@@ -1511,7 +1586,7 @@ function nextCam(i,dir){ let m=i; if(m===undefined){ const n=CAMSEQ.length; let 
 /* ---------- missões (roteiros próprios) ---------- */
 const MISSIONS=[
  {name:'Céu Aberto',type:'Voo livre',free:true,
-  brief:'Voo de teste, sem inimigos nem objetivo. Use para treinar decolagem, trem de pouso, estol, câmeras e pouso, e para explorar os cânions.',
+  brief:'Voo de teste, sem inimigos nem objetivo. Use para treinar decolagem, trem de pouso, estol, câmeras e pouso, e para explorar as serras e os vales.',
   goals:['Voar à vontade pelo mapa','Nenhum inimigo no ar nem no solo'],
   setup(){ M.rtb=true; },
   status(){ return 'Voo livre'; },
