@@ -840,7 +840,6 @@ function canopyMesh(topAt,mat){
   const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); g.setIndex(idx); g.computeVertexNormals();
   const m=new THREE.Mesh(g,mat); m.renderOrder=4; return m;
 }
-const FLT={value:0}, FLP={value:0};
 function raptorModel(){
   // proporções do F-22 real: 18,9 m de comprimento, 13,56 m de envergadura. Fuselagem dianteira em losango com quina viva,
   // entradas de ar em paralelogramo inclinado ao lado da cabine, corpo central largo e achatado, asa em diamante recortado
@@ -903,26 +902,7 @@ function raptorModel(){
     for(const w of [-.58,.58]) g.add(box(.06,.52,1.0,metal,sx*.8+w,.02,7.6));
     g.add(box(.95,.34,.06,new THREE.MeshBasicMaterial({color:0xff9a3c}),sx*.8,.02,7.42));
     const fg=new THREE.Group(); fg.position.set(sx*.8,.02,8.6);
-    // chama do pós-combustor: duas cascas translúcidas somadas à imagem. A de dentro é o núcleo branco-azulado com os "diamantes de choque";
-    // a de fora é o halo laranja que vai avermelhando e sumindo. O brilho é maior no miolo e some nas bordas, para parecer gás e não um cone sólido.
-    const fl=new THREE.Group(); fl.scale.x=1.6;
-    for(const [r0,r1,len,inner] of [[.36,.13,5.2,0],[.24,.035,3.3,1]]){ const cg=new THREE.CylinderGeometry(r1,r0,1,20,24,true); cg.translate(0,.5,0); cg.rotateX(Math.PI/2);
-      const m=new THREE.Mesh(cg,new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,uniforms:{time:FLT,pw:FLP,inner:{value:inner}},
-        vertexShader:'varying vec2 vUv; varying vec3 vN,vV,vA; void main(){ vUv=uv; vec4 mv=modelViewMatrix*vec4(position,1.0); vN=normalMatrix*normal; vV=-mv.xyz; vA=(modelViewMatrix*vec4(0.0,0.0,1.0,0.0)).xyz; gl_Position=projectionMatrix*mv; }',
-        fragmentShader:`uniform float time,pw,inner; varying vec2 vUv; varying vec3 vN,vV,vA;
-          void main(){ float t=vUv.y, rim=abs(dot(normalize(vN),normalize(vV)));
-            float ax=abs(dot(normalize(vA),normalize(vV))); rim=max(rim,ax*ax*0.9);              // visto de trás, olha-se ao longo da chama: ela fica cheia e brilhante
-            float fk=0.86+0.14*sin(time*47.0+t*23.0)*sin(time*29.0-t*11.0);                    // tremulação rápida
-            float wob=sin(t*9.0-time*18.0)*0.5+0.5;                                           // ondas correndo para trás
-            vec3 c; float a;
-            if(inner>0.5){ float dia=pow(max(0.0,cos(t*31.4-0.6)),5.0)*(1.0-t);                // diamantes de choque: nós brilhantes igualmente espaçados
-              c=mix(vec3(0.72,0.86,1.0),vec3(1.0,0.66,0.28),smoothstep(0.05,0.75,t))+vec3(1.0,0.92,0.75)*dia*1.3;
-              a=pow(rim,1.5)*pow(1.0-t,1.25)*smoothstep(0.0,0.03,t)*(0.95+dia*0.6); }
-            else { c=mix(vec3(1.0,0.5,0.14),vec3(0.82,0.24,0.26),smoothstep(0.15,1.0,t));
-              a=pow(rim,2.3)*pow(1.0-t,1.9)*smoothstep(0.0,0.05,t)*(0.58+0.18*wob); }
-            gl_FragColor=vec4(c,clamp(a*fk*pw,0.0,1.0)); }`}));
-      m.scale.z=len; m.renderOrder=3; fl.add(m); }
-    fg.add(fl); g.add(fg); flames.push(fg);
+    g.add(fg); flames.push(fg);                                   // só marca a boca do bocal: o jato é feito de partículas (jetEmit)
   }
   g.userData.flames=flames;
   // trem de pouso (aparece no chão e some logo depois da decolagem)
@@ -1060,7 +1040,7 @@ const P={g:1,hum:0,vap:0,pos:new V3,vel:new V3,q:new Q,speed:250,thr:.7,hp:100,a
 P.mesh.quaternion.copy(P.q); P.q=P.mesh.quaternion; P.pos=P.mesh.position; scene.add(P.mesh);
 P.mesh.traverse(o=>{ if(o.isMesh&&o.material.isMeshPhongMaterial){ o.castShadow=true; o.receiveShadow=true; } });
 const fwd=new V3(0,0,-1), up=new V3(0,1,0), right=new V3(1,0,0);
-let ents=[],missiles=[],bullets=[],bombs=[],fx=[],parts=[];
+let ents=[],missiles=[],bullets=[],bombs=[],fx=[];
 let state='menu',paused=false,mIndex=0,M=null,mTime=0,endT=0,endRes=null;
 let tgt=null,lockT=0,wIdx=0,camMode=1,lastWeapon=null,flyPos=null,orbA=0,orbP=.27,orbD=55,orbAuto=true,lookA=0,lookP=0,lookZ=1,hitFlash=0;
 let stats={shots:0,kills:0};
@@ -1298,19 +1278,12 @@ function addGround(kind,x,z,o){
   e.pos.set(x,kind==='ship'?0:ground(x,z),z); if(kind==='ship') e.mesh.rotation.y=rnd()*3; return e;
 }
 /* ---------- partículas: fogo, fumaça, rastros, respingos ---------- */
-function softTex(lumpy){
+function softTex(){
   const c=document.createElement('canvas'); c.width=c.height=128; const x=c.getContext('2d');
-  if(!lumpy){ const g=x.createRadialGradient(64,64,0,64,64,64); g.addColorStop(0,'rgba(255,255,255,1)'); g.addColorStop(.25,'rgba(255,255,255,.75)'); g.addColorStop(.6,'rgba(255,255,255,.2)'); g.addColorStop(1,'rgba(255,255,255,0)'); x.fillStyle=g; x.fillRect(0,0,128,128); }
-  else{ let sd=41; const r=()=>{sd=(sd*16807)%2147483647;return sd/2147483647;};
-    for(let i=0;i<30;i++){ const a=r()*6.28,d=r()*28,cx=64+Math.cos(a)*d,cy=64+Math.sin(a)*d,rad=16+r()*18, g=x.createRadialGradient(cx,cy,0,cx,cy,rad);
-      g.addColorStop(0,'rgba(255,255,255,.3)'); g.addColorStop(.6,'rgba(255,255,255,.12)'); g.addColorStop(1,'rgba(255,255,255,0)'); x.fillStyle=g; x.fillRect(0,0,128,128); } }
+  const g=x.createRadialGradient(64,64,0,64,64,64); g.addColorStop(0,'rgba(255,255,255,1)'); g.addColorStop(.25,'rgba(255,255,255,.75)'); g.addColorStop(.6,'rgba(255,255,255,.2)'); g.addColorStop(1,'rgba(255,255,255,0)'); x.fillStyle=g; x.fillRect(0,0,128,128);
   return new THREE.CanvasTexture(c);
 }
-const PT={}, glowT=softTex(false), lumpT=softTex(true), ZERO=new V3();
-function mkType(name,tex,color,add,base){
-  PT[name]=[]; for(let i=0;i<6;i++) PT[name].push(new THREE.SpriteMaterial({map:tex,color,transparent:true,depthWrite:false,fog:!add,
-    blending:add?THREE.AdditiveBlending:THREE.NormalBlending,opacity:base*(i+1)/6}));
-}
+const glowT=softTex(), ZERO=new V3();
 function glowSprite(c,x,y,z,sz){ const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:glowT,color:c,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,fog:false})); sp.position.set(x,y,z); sp.scale.set(sz,sz,1); return sp; }
 P.mesh.userData.strobe={visible:false};   // luzes de navegação e pisca removidos a pedido
 (function loadJetModel(){
@@ -1380,12 +1353,150 @@ P.mesh.userData.strobe={visible:false};   // luzes de navegação e pisca removi
     for(const g of splitLR(byName['elevator_l_9'])) add(g,'stab','e');
     for(const [n,kind,k] of [['aileron_l_25','te','a'],['aileron_r_29','te','a'],['wingflap_l_27','te','f'],['wingflap_r_30','te','f'],['rudder_18','fin','r'],['rudder001_37','fin','r']]) add(byName[n],kind,k);
     P.mesh.userData.surf=S;
-    for(const f of P.mesh.userData.flames){ f.position.set(Math.sign(f.position.x)*.55,.3,6.95); f.children[0].scale.x=1.25; }   // centro dos bocais do modelo
+    for(const f of P.mesh.userData.flames){ f.position.set(Math.sign(f.position.x)*.55,.3,6.95); }   // centro dos bocais do modelo
     P.mesh.userData.real=true; if(D.rival) rivalModelo();   // o modelo chegou no meio de um duelo
   }catch(e){ console.warn('modelo 3D não aplicado',e); } },undefined,()=>{});
 })();
-mkType('fire',glowT,0xff8a2a,true,1); mkType('flash',glowT,0xfff2cc,true,1); mkType('smoke',lumpT,0x45464a,false,.85); mkType('white',lumpT,0xf3f5f7,false,.7);
-mkType('vap',lumpT,0xffffff,false,.42); mkType('dust',lumpT,0xcdb894,false,.5); mkType('dirt',lumpT,0xdccaa2,false,.9);
+/* ---------- sistema de partículas ----------
+   Todas as partículas (fogo, fumaça, poeira, respingo, fagulhas, estilhaços) ficam num vetor só (PD) e são desenhadas numa única chamada,
+   como quadrados instanciados virados para a câmera. Cada uma tem física própria: velocidade, gravidade, empuxo do ar quente, arrasto até a
+   velocidade do vento, turbulência (campo de redemoinhos pronto, TURB) e choque com o chão. A placa cuida da cor: a mesma partícula nasce como
+   fogo (heat = 1), esfria e vira fumaça iluminada pelo sol. Mistura pré-multiplicada (soma e cobertura na mesma chamada), da mais longe para a mais perto.
+   É tudo só visual: usa Math.random(), nunca grnd(), e nada da simulação lê estes dados. */
+const PART_MAX=5000;   // QUALIDADE: máximo de partículas vivas ao mesmo tempo
+const PART_Q=1;        // QUALIDADE: multiplica a quantidade criada em cada efeito (0,5 = metade)
+/* Tipos. drag: arrasto (1/s); wind: quanto segue o vento; rise: subida natural (m/s); buoy: empuxo do ar quente (m/s², vezes o calor); turb: turbulência (m/s);
+   coll: 0 atravessa o chão, 1 quica, 2 escorre rente ao chão, 3 some ao tocar; mode: 0 fumaça/fogo, 1 clarão, 2 risco; c: cor; a: opacidade; heat: calor inicial;
+   cool: fração da vida em que esfria; add: quanto o fogo soma luz; er: quanto a fumaça se desfaz em fiapos; st: comprimento do risco (s); tr: intervalo do rastro (s);
+   gnd: guarda a altura do chão, para sumir aos poucos junto dele; fi: opacidade ao nascer;
+   a2: opacidade depois de esfriar; at: preso ao avião enquanto é fogo e solto no ar quando vira fumaça */
+const PTYPE={
+  fire:  {drag:1.2,wind:.5,rise:2,buoy:14,turb:4,coll:0,mode:0,c:[.16,.14,.13],a:.85,heat:1,cool:.95,add:.75,er:.7,gnd:1},
+  bola:  {drag:3.2,wind:.7,rise:4,buoy:26,turb:9,coll:2,mode:0,c:[.3,.28,.265],a:.92,heat:1.15,cool:.34,add:.45,er:.75},   // bola de fogo que esfria e vira fumaça
+  smoke: {drag:.9,wind:1,rise:3,buoy:0,turb:5,coll:0,mode:0,c:[.33,.32,.32],a:.75,heat:0,cool:1,add:0,er:.75,gnd:1,fi:0},
+  fumo:  {drag:.9,wind:1,rise:3,buoy:0,turb:5,coll:0,mode:0,c:[.25,.245,.245],a:.85,heat:0,cool:1,add:0,er:.75,gnd:1},        // igual à smoke, mas já nasce opaca: rastros
+  coluna:{drag:.5,wind:1.2,rise:17,buoy:16,turb:7,coll:0,mode:0,c:[.2,.195,.195],a:.85,heat:.95,cool:.09,add:.5,er:.7,gnd:1},     // fumaça preta de incêndio
+  trilha:{drag:2.5,wind:.6,rise:.6,buoy:0,turb:2.2,coll:0,mode:0,c:[.9,.91,.93],a:.48,heat:1.1,cool:.035,add:.8,er:.8},      // rastro de míssil e de flare
+  white: {drag:.8,wind:.5,rise:0,buoy:0,turb:2,coll:2,mode:0,c:[.95,.97,1],a:.62,heat:0,cool:1,add:0,er:.85},
+  vap:   {drag:1,wind:.7,rise:.3,buoy:0,turb:2,coll:2,mode:0,c:[.97,.98,1],a:.4,heat:0,cool:1,add:0,er:.8},
+  dust:  {drag:1.5,wind:1,rise:.8,buoy:0,turb:4,coll:2,mode:0,c:[.76,.67,.53],a:.55,heat:0,cool:1,add:0,er:.8},
+  dirt:  {drag:1,wind:.8,rise:.3,buoy:0,turb:2,coll:2,mode:0,c:[.6,.51,.39],a:.85,heat:0,cool:1,add:0,er:.8},
+  flash: {drag:0,wind:0,rise:0,buoy:0,turb:0,coll:0,mode:1,c:[1,.93,.76],a:1,heat:0,cool:1,add:1,er:0,gnd:1},
+  clarao:{drag:0,wind:0,rise:0,buoy:0,turb:0,coll:0,mode:1,c:[1,.5,.17],a:.55,heat:0,cool:1,add:1,er:0,gnd:1},                    // luz alaranjada em volta do fogo
+  jato:  {drag:4,wind:.5,rise:.5,buoy:0,turb:3,coll:0,mode:0,c:[.7,.69,.69],a:.8,a2:.2,heat:1.75,cool:.2,add:.85,er:.6,at:1,fi:1},   // jato do motor: fogo que esfria e vira fumaça rala
+  nucleo:{drag:0,wind:0,rise:0,buoy:0,turb:0,coll:0,mode:1,c:[1,.78,.5],a:.5,heat:0,cool:1,add:1,er:0,at:1},                 // brilho claro na boca do bocal
+  miolo: {drag:1.5,wind:.5,rise:8,buoy:0,turb:0,coll:0,mode:1,c:[1,.56,.18],a:.6,heat:0,cool:1,add:1,er:0,gnd:1},             // núcleo claro no centro da explosão
+  faisca:{drag:.45,wind:.2,rise:0,buoy:0,turb:3,coll:1,mode:2,c:[1,.8,.4],a:1,heat:1.2,cool:1.1,add:1,er:0,st:.035},
+  caco:  {drag:.25,wind:0,rise:0,buoy:0,turb:0,coll:1,mode:2,c:[.12,.11,.1],a:1,heat:1.1,cool:.5,add:.3,er:0,st:.02,tr:.02}, // estilhaço incandescente com rastro
+  torrao:{drag:.3,wind:0,rise:0,buoy:0,turb:0,coll:3,mode:2,c:[.3,.25,.19],a:1,heat:0,cool:1,add:0,er:0,st:.02},
+  gota:  {drag:.4,wind:.2,rise:0,buoy:0,turb:0,coll:3,mode:2,c:[.93,.97,1],a:.75,heat:0,cool:1,add:0,er:0,st:.05}
+};
+const PTL=Object.values(PTYPE); PTL.forEach((T,i)=>{ T.i=i; if(T.fi===undefined) T.fi=.25; });
+const PART_SPIN=1;     // multiplica o giro dos tufos (os grandes giram mais devagar)
+const PST=19;   // campos por partícula: 0-2 posição, 3-5 velocidade, 6 idade, 7 vida, 8 tamanho, 9 crescimento, 10 gravidade, 11 tom, 12 ângulo, 13 giro, 14 tipo, 15 desenho, 16 altura do chão, 17 relógio do rastro, 18 calor (1 = o do tipo; mais = mais claro e demora mais a esfriar)
+const PD=new Float32Array(PART_MAX*PST); let PN=0;
+const WIND=new V3(6,0,2.4);
+// campo de turbulência: rotacional de um ruído suave numa grade de 32³ que se repete; por ser rotacional, gira o ar sem juntar nem espalhar as partículas
+const TURB=(()=>{ const N=32, M=N-1, id=(x,y,z)=>((z&M)*N+(y&M))*N+(x&M), pot=[0,1,2].map(s=>{ let a=new Float32Array(N*N*N); for(let i=0;i<a.length;i++) a[i]=hsh(i,977+s*31)-.5;
+    for(let k=0;k<2;k++){ const b=new Float32Array(a.length); for(let z=0;z<N;z++) for(let y=0;y<N;y++) for(let x=0;x<N;x++) b[id(x,y,z)]=(a[id(x,y,z)]*2+a[id(x+1,y,z)]+a[id(x-1,y,z)]+a[id(x,y+1,z)]+a[id(x,y-1,z)]+a[id(x,y,z+1)]+a[id(x,y,z-1)])/8; a=b; } return a; });
+  const o=new Float32Array(N*N*N*3), [A,B,C]=pot; let m=0;
+  for(let z=0;z<N;z++) for(let y=0;y<N;y++) for(let x=0;x<N;x++){ const i=id(x,y,z)*3;
+    o[i]=C[id(x,y+1,z)]-C[id(x,y-1,z)]-B[id(x,y,z+1)]+B[id(x,y,z-1)]; o[i+1]=A[id(x,y,z+1)]-A[id(x,y,z-1)]-C[id(x+1,y,z)]+C[id(x-1,y,z)]; o[i+2]=B[id(x+1,y,z)]-B[id(x-1,y,z)]-A[id(x,y+1,z)]+A[id(x,y-1,z)]; }
+  for(let i=0;i<o.length;i++) m+=o[i]*o[i]; m=1/Math.sqrt(m/o.length); for(let i=0;i<o.length;i++) o[i]*=m; return o; })();
+// quatro desenhos de tufo numa textura 256x256: R,G = relevo (para o sol iluminar), B = detalhe do fogo, A = densidade
+const puffTex=(()=>{ const n=128, d=new Uint8Array(4*n*n*4), D=new Float32Array(n*n), h=new Float32Array(n*n), b=new Float32Array(n*n);
+  for(let v=0;v<4;v++){
+    const lob=[]; for(let i=0;i<26;i++){ const an=hsh(i,v*7+501)*6.28, rr=Math.sqrt(hsh(i,v*7+502))*.62; lob.push([Math.cos(an)*rr,Math.sin(an)*rr,.2+.24*hsh(i,v*7+503),.45*(1-rr)+.25*hsh(i,v*7+504)]); }   // gomos: x, y, raio, altura
+    for(let j=0;j<n;j++) for(let i=0;i<n;i++){ const x=(i+.5)/n*2-1, y=(j+.5)/n*2-1, r=Math.hypot(x,y), k=j*n+i, ox=x*2.6+31*v+9, oy=y*2.6+17*v+5;
+      const bl=vnoise(ox,oy)*.5+vnoise(ox*2.1+3,oy*2.1+8)*.3+vnoise(ox*4.3+1,oy*4.3+6)*.2; let sm=0;
+      for(const l of lob){ const e=1-((x-l[0])*(x-l[0])+(y-l[1])*(y-l[1]))/(l[2]*l[2]*2.2); if(e>0) sm+=Math.exp(9*(l[3]+l[2]*e*e)); }   // máximo suave dos gomos: relevo de couve-flor, sem quinas
+      const hh=Math.log(1+sm)/9; b[k]=clamp(bl*1.5-.25,0,1); D[k]=clamp(hh*1.05+(bl-.5)*1.7+(1-r)*.95-.5,0,1)*sstep(1,.72,r); h[k]=hh*.62+bl*.1+Math.sqrt(Math.max(0,1.05-r*r))*.4; }
+    for(let j=0;j<n;j++) for(let i=0;i<n;i++){ const k=j*n+i, gx=(h[j*n+Math.min(n-1,i+1)]-h[j*n+Math.max(0,i-1)])*n/4, gy=(h[Math.min(n-1,j+1)*n+i]-h[Math.max(0,j-1)*n+i])*n/4, l=1/Math.hypot(gx,gy,1), o=(((v>>1)*n+j)*n*2+(v&1)*n+i)*4;
+      d[o]=127.5-127.5*gx*l; d[o+1]=127.5-127.5*gy*l; d[o+2]=b[k]*255; d[o+3]=D[k]*255; } }
+  const t=new THREE.DataTexture(d,n*2,n*2,THREE.RGBAFormat); t.magFilter=THREE.LinearFilter; t.minFilter=THREE.LinearMipmapLinearFilter; t.generateMipmaps=true; t.needsUpdate=true; return t; })();
+const partM=new THREE.ShaderMaterial({transparent:true,depthWrite:false,premultipliedAlpha:true,side:THREE.DoubleSide,
+  uniforms:{map:{value:puffTex},sunV:{value:new V3()},upV:{value:new V3()},fogC:{value:new THREE.Color(SKY)}},
+  vertexShader:`attribute vec4 iP,iC,iD,iE; uniform vec3 sunV; varying vec4 vC; varying vec4 vK; varying vec2 vU,vL,vR; varying float vF,vG;
+    // iP: posição e tamanho; iC: cor e opacidade; iD: calor, soma de luz, ângulo, modo*4+desenho; iE: risco (vetor) ou desgaste e altura do chão
+    void main(){ float md=floor(iD.w/4.0), cell=iD.w-md*4.0, s=iP.w; vec4 c=viewMatrix*vec4(iP.xyz,1.0); vec2 q=position.xy*2.0; float a=iC.a, wy=iP.y, dist=-c.z;
+      vR=vec2(1.0,0.0); vL=vec2(cell-2.0*floor(cell*0.5),floor(cell*0.5));
+      if(md>1.5){                                                     // risco: do ponto atual até onde estava há alguns centésimos de segundo
+        float w=max(s,dist*0.0022); a*=min(1.0,s/w*2.5); vec3 t=(viewMatrix*vec4(iE.xyz,0.0)).xyz; vec2 ax=t.xy-c.xy/min(c.z,-1.0)*t.z; float l=length(ax); ax=l>1e-4?ax/l:vec2(0.0,1.0);
+        c.xyz-=t*(q.y*0.5+0.5); c.xy+=(ax*q.y*0.5+vec2(-ax.y,ax.x)*q.x*0.5)*w; vG=1.0; }
+      else{ vec2 o=q*s*0.5; c.xy+=o; wy+=viewMatrix[1][0]*o.x+viewMatrix[1][1]*o.y;
+        vR=vec2(cos(iD.z),sin(iD.z)); vG=(wy-iE.y)/(s*0.22)+0.15;       // some aos poucos junto do chão, para não aparecer o corte reto do quadrado
+        a*=smoothstep(0.12,0.7,dist/s); if(md<0.5) a*=mix(0.45+0.55*smoothstep(8.0,45.0,dist),1.0,clamp(iD.x*1.5,0.0,1.0)); }   // e também perto da câmera, para a fumaça não tapar a visão de quem a atravessa
+      vU=q; vC=vec4(iC.rgb,a); vK=vec4(iD.x,iD.y,md>1.5?0.0:iE.x,md); vF=smoothstep(3500.0,27000.0,dist);
+      gl_Position=a<0.004?vec4(2.0,2.0,2.0,1.0):projectionMatrix*c; }`,
+  fragmentShader:`uniform sampler2D map; uniform vec3 sunV,upV,fogC; varying vec4 vC; varying vec4 vK; varying vec2 vU,vL,vR; varying float vF,vG;
+    vec3 fogo(float h){ return vec3(smoothstep(0.0,0.42,h),smoothstep(0.14,0.95,h)*0.93,smoothstep(0.55,1.25,h)*0.8); }   // vermelho escuro, laranja, amarelo, quase branco
+    void main(){ vec3 col; float a, ad=vK.y;
+      if(vK.w>1.5){ float e=1.0-abs(vU.x); a=vC.a*smoothstep(0.0,0.7,e)*smoothstep(1.0,0.2,vU.y); col=vK.x>0.02?mix(vC.rgb,fogo(vK.x),smoothstep(0.02,0.3,vK.x)):vC.rgb; ad*=smoothstep(0.0,0.4,vK.x); }
+      else if(vK.w>0.5){ float r=max(0.0,1.0-dot(vU,vU)); a=vC.a*r*r*r*clamp(vG,0.0,1.0); col=vC.rgb+vec3(0.0,0.35,0.35)*pow(r,8.0); }
+      else{ vec2 p=vec2(vU.x*vR.x+vU.y*vR.y,vU.y*vR.x-vU.x*vR.y); if(dot(p,p)>1.0) discard;
+        vec4 t=texture2D(map,(clamp(p*0.5+0.5,0.01,0.99)+vL)*0.5);
+        a=vC.a*smoothstep(vK.z,vK.z+0.55,t.a)*clamp(vG,0.0,1.0); if(a<0.004) discard;
+        vec2 g=t.rg*2.0-1.0; g=vec2(g.x*vR.x-g.y*vR.y,g.y*vR.x+g.x*vR.y); vec3 n=vec3(g,sqrt(max(0.0,1.0-dot(g,g))));
+        float sl=dot(n,sunV)*0.5+0.5, back=pow(max(-sunV.z,0.0),4.0)*(1.0-t.a);                                        // luz do sol dando a volta no tufo; contra a luz, as bordas finas brilham
+        col=vC.rgb*(vec3(0.42,0.47,0.55)*(0.75+0.25*dot(n,upV))+vec3(0.82,0.74,0.6)*(sl*sl+back*0.7));
+        float h=vK.x*(0.35+1.05*t.b)*(0.55+0.6*t.a); col=mix(col,fogo(h),smoothstep(0.04,0.3,h)); ad*=smoothstep(0.1,0.7,h); }
+      col=mix(col,fogC,vF*(1.0-ad)); a*=1.0-vF*ad*0.8;
+      gl_FragColor=vec4(col*a,a*(1.0-ad)); }`});
+const partG=new THREE.InstancedBufferGeometry(); partG.setAttribute('position',new THREE.BufferAttribute(new Float32Array([-.5,-.5,0,.5,-.5,0,.5,.5,0,-.5,.5,0]),3)); partG.setIndex([0,1,2,0,2,3]);
+const partB=new THREE.InstancedInterleavedBuffer(new Float32Array(PART_MAX*16),16,1); partB.setUsage(THREE.DynamicDrawUsage);
+['iP','iC','iD','iE'].forEach((n,i)=>partG.setAttribute(n,new THREE.InterleavedBufferAttribute(partB,4,i*4))); partG.instanceCount=0;
+{ const m=new THREE.Mesh(partG,partM); m.frustumCulled=false; m.renderOrder=3; scene.add(m); }
+// cria uma partícula; age = idade inicial (quem nasce no meio do quadro já começa um pouco adiante). Toda partícula do jogo passa por aqui.
+function partNew(T,x,y,z,vx,vy,vz,size,life,grow,grav,shade,age,hot){
+  if(REP.fast) return;   // avanço rápido do replay: sem partículas
+  let i=PN; if(PN<PART_MAX) PN++;
+  else{ let b=-1; for(let k=0;k<8;k++){ const j=Math.floor(Math.random()*PN), q=PD[j*PST+6]/PD[j*PST+7]; if(q>b){ b=q; i=j; } } }   // cheio: troca uma das mais velhas
+  const o=i*PST; age=age||0; const ap=Math.max(0,age);
+  PD[o]=x+vx*ap; PD[o+1]=y+vy*ap; PD[o+2]=z+vz*ap; PD[o+3]=vx; PD[o+4]=vy; PD[o+5]=vz; PD[o+6]=age; PD[o+7]=life; PD[o+8]=size; PD[o+9]=grow; PD[o+10]=grav;
+  PD[o+11]=(shade||1)*(.88+Math.random()*.24); PD[o+12]=Math.random()*6.28; PD[o+13]=(Math.random()<.5?-1:1)*(.6+Math.random()*.9)*PART_SPIN/(1+size*.03); PD[o+14]=T.i; PD[o+15]=Math.floor(Math.random()*4); PD[o+16]=T.coll||T.gnd?ground(x,z):-1e5; PD[o+17]=0; PD[o+18]=hot||1;
+}
+function partsStep(dt){
+  const tx=mTime*.6, gust=1+.35*Math.sin(mTime*.37);
+  for(const T of PTL) T.ex=1-Math.exp(-T.drag*dt);
+  for(let i=PN-1;i>=0;i--){
+    const o=i*PST, t=PD[o+6]+=dt, life=PD[o+7];
+    if(t>=life){ PN--; if(i<PN) PD.copyWithin(o,PN*PST,PN*PST+PST); continue; }
+    const T=PTL[PD[o+14]], k=t/life; PD[o+12]+=PD[o+13]*dt*(1-k);   // o giro freia com a idade
+    if(T.at&&k<.45){ const c=1-sstep(.12,.45,k); PD[o]+=jetD.x*c; PD[o+1]+=jetD.y*c; PD[o+2]+=jetD.z*c; }   // o jato acompanha o avião e vai ficando para trás ao esfriar
+    if(T.drag){
+      let wx=WIND.x*T.wind*gust, wy=T.rise, wz=WIND.z*T.wind*gust;
+      if(T.turb){ const s=1/Math.max(3,PD[o+8]*.5), c=((((PD[o+2]*s)&31)<<10)|(((PD[o+1]*s-tx)&31)<<5)|((PD[o]*s)&31))*3; wx+=TURB[c]*T.turb; wy+=TURB[c+1]*T.turb; wz+=TURB[c+2]*T.turb; }
+      PD[o+3]+=(wx-PD[o+3])*T.ex; PD[o+4]+=(wy-PD[o+4])*T.ex; PD[o+5]+=(wz-PD[o+5])*T.ex;
+    }
+    PD[o+4]+=(PD[o+10]+(T.buoy&&k<T.cool?T.buoy*(1-k/T.cool):0))*dt;
+    PD[o]+=PD[o+3]*dt; PD[o+1]+=PD[o+4]*dt; PD[o+2]+=PD[o+5]*dt;
+    if(T.gnd) PD[o+16]=ground(PD[o],PD[o+2]);
+    if(T.coll){ const g=PD[o+16]=ground(PD[o],PD[o+2]);
+      if(T.coll===2){ const lo=g+PD[o+8]*(1+PD[o+9]*k)*.16; if(PD[o+1]<lo){ PD[o+1]=lo; if(PD[o+4]<0){ const p=-PD[o+4]*.35, h=Math.hypot(PD[o+3],PD[o+5])||1; PD[o+3]+=PD[o+3]/h*p; PD[o+5]+=PD[o+5]/h*p; PD[o+4]=0; } } }   // bate no chão e se espalha para os lados
+      else if(PD[o+1]<g){ PD[o+1]=g+.05;
+        if(T.coll===3||H(PD[o],PD[o+2])<0) PD[o+6]=life; else{ PD[o+4]=Math.abs(PD[o+4])*.35; PD[o+3]*=.55; PD[o+5]*=.55; } } }
+    if(T.tr&&k<.75&&PN<PART_MAX-200){ PD[o+17]+=dt; let n=0; while(PD[o+17]>T.tr&&n++<4){ PD[o+17]-=T.tr; const b=PD[o+17], s=PD[o+8]; partNew(k<.3?PTYPE.fire:PTYPE.fumo,PD[o]-PD[o+3]*b,PD[o+1]-PD[o+4]*b,PD[o+2]-PD[o+5]*b,PD[o+3]*.06,PD[o+4]*.06,PD[o+5]*.06,s*4.2*(1-k*.6),(k<.3?.9:1.5)+Math.random()*.6,2.2,0,1); } }
+  }
+}
+// ordena da mais longe para a mais perto (contagem em 2048 faixas de distância) e manda para a placa; uma vez por quadro desenhado
+const _pk=new Uint16Array(PART_MAX), _pc=new Uint32Array(2050), _po=new Uint16Array(PART_MAX), _pf=new V3();
+function partsDraw(){
+  if(window.__noRender) return;
+  camera.updateMatrixWorld(); const cp=camera.position, f=camera.getWorldDirection(_pf), out=partB.array; let n=0;
+  _pc.fill(0);
+  for(let i=0;i<PN;i++){ const o=i*PST, T=PTL[PD[o+14]], d=(PD[o]-cp.x)*f.x+(PD[o+1]-cp.y)*f.y+(PD[o+2]-cp.z)*f.z, db=d-(T.mode===1&&T!==PTYPE.miolo?PD[o+8]*.3:0)-(T===PTYPE.bola&&PD[o+18]>1?PD[o+8]*1.4*(PD[o+18]-1)*Math.max(0,1-PD[o+6]/PD[o+7]*1.6):0);   // clarões e o miolo quente da explosão vão um pouco para a frente na ordem, para o centro brilhar através da fumaça
+    if(d<1&&T.mode!==1){ _pk[i]=65535; continue; }
+    const b=2047-Math.min(2047,Math.floor(Math.log(Math.max(1,db))*193)); _pk[i]=b; _pc[b+1]++; n++; }
+  for(let b=0;b<2048;b++) _pc[b+1]+=_pc[b];
+  for(let i=0;i<PN;i++) if(_pk[i]!==65535) _po[_pc[_pk[i]]++]=i;
+  for(let j=0;j<n;j++){ const o=_po[j]*PST, q=j*16, T=PTL[PD[o+14]], k=PD[o+6]/PD[o+7], hot=PD[o+18], cl=hot===1?T.cool:Math.min(.95,T.cool*hot), hk=k<cl?Math.pow(1-k/cl,.8):0, al=T.a2===undefined?T.a:T.a2+(T.a-T.a2)*Math.min(1,hk*2), sh=T.mode===1?1:PD[o+11], e=T.mode===0?k*(2-k):k;   // a fumaça cresce depressa no começo e devagar no fim
+    out[q]=PD[o]; out[q+1]=PD[o+1]; out[q+2]=PD[o+2]; out[q+3]=PD[o+8]*(1+PD[o+9]*e);
+    out[q+4]=T.c[0]*sh; out[q+5]=T.c[1]*sh; out[q+6]=T.c[2]*sh; out[q+7]=al*(T.mode===1?(1-k)*(1-k):T.mode===2?Math.min(1,(1-k)*3):clamp(k*(T.fi?14:9)+T.fi,0,1)*Math.pow(1-k,.7));
+    out[q+8]=T.heat*hot*hk; out[q+9]=T.add; out[q+10]=PD[o+12]; out[q+11]=T.mode*4+PD[o+15];
+    if(T.mode===2){ out[q+12]=PD[o+3]*T.st; out[q+13]=PD[o+4]*T.st; out[q+14]=PD[o+5]*T.st; } else{ out[q+12]=T.er*k*.75; out[q+13]=PD[o+16]; out[q+14]=0; } }
+  partG.instanceCount=n; partB.updateRange.count=Math.max(1,n)*16; partB.needsUpdate=n>0;
+  partM.uniforms.sunV.value.copy(SUN).transformDirection(camera.matrixWorldInverse); partM.uniforms.upV.value.set(0,1,0).transformDirection(camera.matrixWorldInverse);
+}
 /* ---------- condensação aerodinâmica ----------
    O ar que passa por cima da asa e gira no vórtice da ponta fica com pressão muito baixa, esfria e, se estiver
    úmido o bastante, a água condensa em névoa. Depende de duas coisas: quanta sustentação a asa está fazendo
@@ -1426,49 +1537,85 @@ function trailsDraw(){
   }
 }
 const BOMB_YAW=Math.PI/2;
-const pool=[];
-function emit(type,pos,vel,size,life,grow,grav){
-  if(REP.fast) return;   // avanço rápido do replay: sem partículas
-  if(parts.length>620){ const o=parts.shift(); scene.remove(o.sp); pool.push(o.sp); }
-  const sp=pool.pop()||new THREE.Sprite(PT[type][5]); sp.material=PT[type][5]; sp.renderOrder=3;
-  sp.position.copy(pos); sp.scale.set(size,size,1); scene.add(sp);
-  parts.push({sp,t:0,life,vel:new V3().copy(vel),s0:size,grow:grow||0,grav:grav||0,type});
-}
+/* Camada de efeitos sobre o sistema de partículas. emit() cria uma partícula de um tipo de PTYPE: tamanho em metros (diâmetro), vida em segundos,
+   crescimento (1 = dobra até o fim) e aceleração vertical. */
+function emit(type,pos,vel,size,life,grow,grav){ partNew(PTYPE[type],pos.x,pos.y,pos.z,vel.x,vel.y,vel.z,size,life,grow||0,grav||0,1); }
 const rv=(k)=>new V3((Math.random()-.5)*k,(Math.random()-.5)*k,(Math.random()-.5)*k);
-function boom(pos,size){
-  const wet=pos.y<12&&H(pos.x,pos.z)<0;
-  emit('flash',pos,ZERO,size*3.2,.16,.6,0);
-  for(let i=0;i<7;i++) emit('fire',_v.copy(pos).add(rv(size*.7)),rv(size*.8),size*(1+Math.random()*.8),.55+Math.random()*.5,1.3,0);
-  for(let i=0;i<6;i++){ const v=rv(size*.4); v.y=Math.abs(v.y)+size*.25; emit(wet?'white':'smoke',_v.copy(pos).add(rv(size*.8)),v,size*1.4,2.4+Math.random()*1.6,2,wet?-size*.25:0); }
-  for(let i=0;i<9;i++){ const v=rv(size*5); v.y=Math.abs(v.y); emit('fire',pos,v,Math.max(3,size*.14),.7+Math.random()*.5,0,-size*1.2); }
-  if(wet) for(let i=0;i<5;i++){ const v=rv(size*.5); v.y=size*(.9+Math.random()*.8); emit('white',pos,v,size*.7,1.6,2.2,-size*1.1); }
-  const d=pos.distanceTo(P.pos); noise(1.1,500,clamp(900/(d+300),.05,.5));
+const partN=n=>{ n*=PART_Q; return Math.floor(n)+(Math.random()<n%1?1:0); };   // quantidade inteira, sorteando a fração
+/* Rastro contínuo de algo que se move: uma partícula a cada gap metros do caminho feito desde o quadro anterior (o.trl guarda onde parou),
+   para o rastro ser igual em qualquer taxa de quadros. De longe, menos partículas e maiores. */
+function smokeTrail(o,pos,gap,type,size,life,grow,vel,jit){
+  if(REP.fast){ o.trl=null; return; }
+  const a=o.trl; if(!a){ o.trl={x:pos.x,y:pos.y,z:pos.z,r:0}; return; }
+  const dx=pos.x-a.x, dy=pos.y-a.y, dz=pos.z-a.z, L=Math.hypot(dx,dy,dz), far=clamp(pos.distanceTo(camera.position)/1200,1,5); gap*=far/PART_Q; size*=Math.min(2.2,far);
+  if(L<500){ let s=gap-a.r; for(;s<=L;s+=gap){ const k=s/L; partNew(PTYPE[type],a.x+dx*k,a.y+dy*k,a.z+dz*k,vel.x+(Math.random()-.5)*jit,vel.y+(Math.random()-.5)*jit,vel.z+(Math.random()-.5)*jit,size*(.8+Math.random()*.4),life*(.8+Math.random()*.4),grow,0,1); } a.r=L-(s-gap); }
+  else a.r=0;
+  a.x=pos.x; a.y=pos.y; a.z=pos.z;
 }
+/* Explosão: clarão, bola de fogo que esfria e vira fumaça, fagulhas, estilhaços com rastro e, perto do chão, onda de poeira rasteira (na água,
+   coluna de respingo e anel de névoa). size é mais ou menos o raio em metros; vel (opcional) é a velocidade do que explodiu. */
+function boom(pos,size,vel){
+  const d=pos.distanceTo(P.pos); noise(1.1,500,clamp(900/(d+300),.05,.5));
+  if(REP.fast) return;
+  const x=pos.x, y=pos.y, z=pos.z, s=size, gy=ground(x,z), low=y-gy<s*.7, wet=low&&H(x,z)<0, q=clamp(s/70,.4,1.4)*(pos.distanceTo(camera.position)>7000?.5:1), R=Math.random;
+  const ix=vel?vel.x*.3:0, iy=vel?vel.y*.3:0, iz=vel?vel.z*.3:0;
+  const dir=u=>{ let a,b,c,l; do{ a=R()*2-1; b=R()*2-1; c=R()*2-1; l=a*a+b*b+c*c; }while(l>1||l<.01); l=1/Math.sqrt(l); _pd.set(a*l,low?Math.abs(b*l)*u+(1-u)*b*l:b*l,c*l); return _pd; };   // direção ao acaso; perto do chão, só para cima
+  const T=PTYPE, sun=v=>.82+.3*v.dot(SUN);                                  // o lado da nuvem virado para o sol nasce mais claro
+  partNew(T.flash,x,y,z,ix,iy,iz,s*4,.16,.5,0,1); partNew(T.clarao,x,y+s*.2,z,ix,iy,iz,s*5,.9,.3,0,1);
+  partNew(T.miolo,x,y+s*.15,z,ix,iy+s*.25,iz,s*1.5,2.3,.5,0,1);
+  for(let i=partN((wet?18:30)*q);i>0;i--){ const v=dir(.9), u=R(), r=s*(.04+u*.4), w=s*(.25+u*1.75); partNew(T.bola,x+v.x*r,y+v.y*r,z+v.z*r,ix+v.x*w,iy+v.y*w,iz+v.z*w,s*(.4+R()*.35),2.2+R()*2.4,1.6,0,sun(v)*(wet?1.6:1),0,1.9-u*.95); }   // u: 0 no centro, 1 na borda; o centro nasce mais quente e esfria por último
+  for(let i=partN((wet?8:13)*q);i>0;i--){ const v=dir(.9), r=s*(.2+R()*.4), w=s*(.3+R()*.8); partNew(T.smoke,x+v.x*r,y+v.y*r+s*.15,z+v.z*r,ix+v.x*w,iy+v.y*w+s*.25,iz+v.z*w,s*(.5+R()*.3),5.5+R()*5,2.4,0,sun(v)*(wet?2:1),-.4-R()*.5); }   // idade negativa: a fumaça só aparece quando o fogo começa a esfriar
+  for(let i=partN(42*q);i>0;i--){ const v=dir(1), w=s*(.9+R()*2.6); partNew(T.faisca,x,y+.5,z,ix+v.x*w,iy+v.y*w,iz+v.z*w,s*.006+.12,.7+R()*1.6,0,-14,1); }
+  for(let i=partN(9*q);i>0;i--){ const v=dir(1), w=s*(1+R()*1.3); partNew(T.caco,x,y+.5,z,ix+v.x*w,iy+v.y*w+s*.3,iz+v.z*w,s*.011+.3,1.6+R()*1.4,0,-s*.35-6,1); }
+  if(wet){
+    for(let i=partN(34*q);i>0;i--){ const a=R()*6.28, w=s*.45*R(), h=s*(.8+R()*1.7); partNew(T.white,x+Math.cos(a)*s*.15,gy+1,z+Math.sin(a)*s*.15,Math.cos(a)*w,h,Math.sin(a)*w,s*.3,2.6+R()*1.4,1.6,-s*.75,1); }
+    for(let i=partN(40*q);i>0;i--){ const a=R()*6.28, w=s*(.2+R()*.6), h=s*(.6+R()*1.1); partNew(T.gota,x,gy+1,z,Math.cos(a)*w,h,Math.sin(a)*w,s*.008+.12,4,0,-s*.5-5,1); }
+  }
+  if(low) for(let i=0,n=partN(24*q);i<n;i++){ const a=(i+R())/n*6.28, w=s*(1.6+R()*1.1), c=Math.cos(a), e=Math.sin(a); partNew(wet?T.vap:T.dust,x+c*s*.3,gy+s*.08,z+e*s*.3,c*w,s*.05,e*w,s*.3,2.6+R()*2.2,2,0,.9+.15*(c*SUN.x+e*SUN.z)); }   // onda rasteira
+  if(low&&!wet) for(let i=partN(12*q);i>0;i--){ const v=dir(1), w=s*(.6+R()*.9); partNew(T.dirt,x,gy+1,z,v.x*w*.6,v.y*w+s*.3,v.z*w*.6,s*.16,1.8+R(),2.4,-s*.5,.8); partNew(T.torrao,x,gy+1,z,v.x*w*1.5,v.y*w+s*.5,v.z*w*1.5,s*.008+.15,4,0,-s*.4-5,1); }
+}
+const _pd=new V3(), _pe=new V3();
 const flareM=1;
 function puff(pos,s,kind){
-  if(kind===flareM) emit('fire',pos,ZERO,s*3,.3,.8,0);
+  if(kind===flareM){ emit('flash',pos,ZERO,s*1.6,.08,.5,0); for(let i=0;i<5;i++) emit('faisca',pos,rv(90),.14,.3+Math.random()*.3,0,-14); emit('fumo',pos,rv(6),s*.5,.9,2,0); }
   else emit('white',pos,rv(3),s*2.6,1.9,2.6,0);
+}
+const JET_Q=230;   // QUALIDADE: partículas por segundo em cada bocal, com o pós-combustor no máximo
+let abA=0, abPw=0, abOn=false; const abP=new V3(), jetD=new V3();   // relógio e força do jato; posição do avião no quadro anterior e quanto ele andou
+// jato do motor: núcleo claro na boca do bocal e tufos de fogo que correm para trás, esfriam e viram fumaça rala. As idades são espalhadas pelo
+// quadro, para o jato ficar contínuo em qualquer taxa de quadros.
+function jetEmit(dt){
+  jetDe(P.mesh,P.alive&&!REP.fast?abPw:0,dt,JET_EU);
+  const e=D.rival; jetDe(e&&e.mesh,e&&e.alive&&!REP.fast&&e.mesh.userData.flames?sstep(.88,1,e.eng):0,dt,JET_RV);   // duelo: o adversário também solta o jato
+}
+const JET_EU={a:0}, JET_RV={a:0}, _jr=new V3(), _ju=new V3(), _jf=new V3();
+function jetDe(mesh,pw,dt,o){
+  if(pw<=.02){ o.a=0; return; }
+  const p=mesh.position, R=_jr.set(1,0,0).applyQuaternion(mesh.quaternion), U=_ju.set(0,1,0).applyQuaternion(mesh.quaternion), F=_jf.set(0,0,-1).applyQuaternion(mesh.quaternion);
+  const n0=dt*JET_Q*pw*PART_Q, len=(.7+.3*pw)*(1+clamp(p.y,0,15000)/30000); o.a+=n0;
+  while(o.a>1){ o.a-=1; const age=Math.min(dt,o.a/n0*dt), core=Math.random()<.4;
+    for(const f of mesh.userData.flames){ const w=(52+Math.random()*26)*len, j=rvn()*1.6, l=rvn()*1.6, a=rvn()*.16, b=rvn()*.1, back=f.position.z-.1;
+      const x=p.x+R.x*(f.position.x+a)+U.x*(f.position.y+b)-F.x*back, y=p.y+R.y*(f.position.x+a)+U.y*(f.position.y+b)-F.y*back, z=p.z+R.z*(f.position.x+a)+U.z*(f.position.y+b)-F.z*back;
+      partNew(PTYPE.jato,x,y,z,R.x*j+U.x*l-F.x*w,R.y*j+U.y*l-F.y*w,R.z*j+U.z*l-F.z*w,.8+Math.random()*.3,.75+Math.random()*.35,3.2,0,1,age,.7+pw*.3);
+      if(core) partNew(PTYPE.nucleo,x,y,z,-F.x*22,-F.y*22,-F.z*22,1.3+Math.random()*.4,.05,.2,0,1,age); } }
 }
 function updateParts(dt){
   for(const f of fx){
     f.t+=dt;
-    if(f.vel){ f.vel.y-=28*dt; f.pos.addScaledVector(f.vel,dt); if(f.pos.y<ground(f.pos.x,f.pos.z)){ f.t=f.life; boom(f.pos,32); } }
+    if(f.vel){ f.vel.y-=28*dt; f.pos.addScaledVector(f.vel,dt); if(f.pos.y<ground(f.pos.x,f.pos.z)){ f.t=f.life; boom(f.pos,32); }
+      smokeTrail(f,f.pos,4.5,'coluna',7,3.6,2.4,ZERO,6); continue; }
     f.acc+=dt;
-    while(f.acc>f.rate){ f.acc-=f.rate;
-      if(f.vel){ emit('fire',f.pos,ZERO,11,.3,.6,0); emit('smoke',f.pos,rv(4),12,2.4,3,0); }
-      else{ _v.copy(f.pos); _v.y+=12; emit('smoke',_v,_v2.set((Math.random()-.5)*8+6,24+Math.random()*12,(Math.random()-.5)*8),30,5.5,3.2,0);
-        if(f.t<f.life*.6) emit('fire',_v,_v2.set(0,10,0),26,.55,.7,0); }
-    }
+    while(f.acc>f.rate){ f.acc-=f.rate; const e=1-.5*f.t/f.life, a=Math.random()*6.28, r=Math.random()*9;   // incêndio no chão: labaredas na base e coluna de fumaça que o vento entorta
+      _pe.set(f.pos.x+Math.cos(a)*r,f.pos.y+4,f.pos.z+Math.sin(a)*r); partNew(PTYPE.coluna,_pe.x,_pe.y,_pe.z,rvn()*3,10+Math.random()*8,rvn()*3,(13+Math.random()*7)*e,6+Math.random()*3,3.2,0,1);
+      if(f.t<f.life*.75){ partNew(PTYPE.fire,_pe.x,_pe.y,_pe.z,rvn()*2,8,rvn()*2,(11+Math.random()*7)*e,.8+Math.random()*.5,.7,0,1); if(Math.random()<.5) partNew(PTYPE.faisca,_pe.x,_pe.y,_pe.z,rvn()*8,16+Math.random()*14,rvn()*8,.16,1.4+Math.random(),0,-5,1); } }
   }
   fx=fx.filter(f=>f.t<f.life);
-  for(const p of parts){
-    p.t+=dt; const k=p.t/p.life;
-    if(k>=1){ p.dead=true; scene.remove(p.sp); pool.push(p.sp); continue; }
-    p.vel.y+=p.grav*dt; p.sp.position.addScaledVector(p.vel,dt);
-    const sc=p.s0*(1+p.grow*k); p.sp.scale.set(sc,sc,1);
-    p.sp.material=PT[p.type][Math.min(5,Math.floor((1-k)*5.99))];
-  }
-  parts=parts.filter(p=>!p.dead);
+  // aviões avariados soltam fumaça; quase destruídos, também fogo
+  if(P.alive&&P.hp<45) smokeTrail(P,_pe.copy(P.pos).addScaledVector(fwd,-5.5).addScaledVector(up,.4),P.hp<22?2:2.4,P.hp<22?'coluna':'fumo',3.6,2.4,2.6,ZERO,4); else P.trl=null;
+  for(const e of ents) if(e.air){ if(e.alive&&e.hp<e.maxhp*.6) smokeTrail(e,e.pos,4,'fumo',5,2.6,2.8,ZERO,5); else e.trl=null; }
+  jetD.subVectors(P.pos,abP); if(!abOn||jetD.lengthSq()>4e4) jetD.set(0,0,0); abP.copy(P.pos); abOn=true;
+  partsStep(dt);
+  jetEmit(dt);
 }
 function damage(o,amt){
   if(!o.alive||o===D.rival) return;                      // no duelo, quem desconta a integridade do adversário é ele mesmo
@@ -1477,9 +1624,9 @@ function damage(o,amt){
   if(o.hp<=0) kill(o);
 }
 function kill(e){
-  e.alive=false; scene.remove(e.mesh); boom(e.pos,e.air?70:130);
-  if(e.air) fx.push({pos:e.pos.clone(),vel:e.vel.clone().multiplyScalar(.7),t:0,life:14,rate:.05,acc:0});   // destroços em queda
-  else if(e.kind!=='ship'||true) fx.push({pos:e.pos.clone(),t:0,life:e.kind==='ship'?16:12,rate:.16,acc:0});     // coluna de fumaça
+  e.alive=false; scene.remove(e.mesh); boom(e.pos,e.air?70:130,e.air?e.vel:null);
+  if(e.air) fx.push({pos:e.pos.clone(),vel:e.vel.clone().multiplyScalar(.7),t:0,life:14});   // destroços em queda
+  else if(e.kind!=='ship'||true) fx.push({pos:e.pos.clone(),t:0,life:e.kind==='ship'?16:12,rate:.1,acc:0});     // coluna de fumaça
   if(e.team===1){ stats.kills++; say('ALVO DESTRUÍDO · '+e.name); } else say('PERDEMOS: '+e.name,true);
   if(tgt===e){ tgt=null; lockT=0; }
 }
@@ -1490,7 +1637,7 @@ function playerDown(why){
   const gx=H(P.pos.x+40,P.pos.z)-H(P.pos.x-40,P.pos.z), gz=H(P.pos.x,P.pos.z+40)-H(P.pos.x,P.pos.z-40);
   deadDir.set(-gx,0,-gz); if(deadDir.length()<8) deadDir.set(-fwd.x,0,-fwd.z); if(deadDir.lengthSq()<1e-4) deadDir.set(0,0,1); deadDir.normalize();
   P.pos.y=Math.max(P.pos.y,ground(P.pos.x,P.pos.z)+3); deadT=0;
-  boom(P.pos,90); fx.push({pos:P.pos.clone(),t:0,life:14,rate:.14,acc:0}); finish(false,why);
+  boom(P.pos,90); fx.push({pos:P.pos.clone(),t:0,life:14,rate:.1,acc:0}); finish(false,why);
 }
 function finish(win,why){
   if(D.on){ duelQueda(why); return; }                    // no duelo a queda não encerra nada: vale ponto e o avião volta
@@ -1511,7 +1658,7 @@ function launch(owner,target,cfg,dir,kind){
   const mesh=missileModel(kind==='en');
   mesh.position.copy(owner.pos).addScaledVector(dir,22); mesh.position.y-=2;
   scene.add(mesh);
-  const m={mesh,pos:mesh.position,dir:dir.clone().normalize(),target,cfg,life:cfg.life,team:owner.team,kind,alive:true,pt:0};
+  const m={mesh,pos:mesh.position,dir:dir.clone().normalize(),target,cfg,life:cfg.life,team:owner.team,kind,alive:true,trl:null};
   missiles.push(m); if(owner!==P) noise(.7,1800,.06); return m;   // o do jogador faz o som quando o motor acende
 }
 /* Compartimentos de armas: como no avião real, as armas ficam dentro da fuselagem. Ao disparar, as portas abrem (~0,4 s), a arma sai e as
@@ -1594,16 +1741,17 @@ function gunHit(b){
   const p=new V3().copy(b.pos).addScaledVector(b.vel,-hi); p.y=ground(p.x,p.z)+.5;
   const d=p.distanceTo(P.pos), k=clamp(d/260,1,5), hx_=b.vel.x/sp, hz_=b.vel.z/sp;   // longe, o impacto é desenhado maior para continuar visível
   if(H(p.x,p.z)<0){
-    emit('white',p,_v.set(hx_*4,30*k,hz_*4),8*k,1.3,2.4,-36*k);                // coluna de respingo
-    emit('white',p,_v.set(rvn()*5,14*k,rvn()*5),12*k,1.1,3,-22*k);
-    emit('vap',p,_v.set(0,1,0),14*k,2,5,0);                                    // espuma que fica na superfície
+    emit('white',p,_v.set(hx_*4,30*k,hz_*4),6*k,1.3,2.2,-30*k);                // coluna de respingo
+    emit('white',p,_v.set(rvn()*5,15*k,rvn()*5),8*k,1.1,2.6,-20*k);
+    for(let i=0;i<5;i++) emit('gota',p,_v.set(hx_*8+rvn()*9*k,(16+Math.random()*18)*k,hz_*8+rvn()*9*k),.22*k,1.6,0,-26*k);   // gotas
+    emit('vap',p,_v.set(0,1,0),12*k,2,3.5,0);                                  // espuma que fica na superfície
   }else{
     emit('flash',p,ZERO,3*k,.07,0,0);
-    emit('dirt',p,_v.set(hx_*6+rvn()*3,10*k,hz_*6+rvn()*3),13*k,2.4,3.4,-3);  // tufo de poeira subindo
-    emit('dirt',p,_v.set(rvn()*4,3*k,rvn()*4),17*k,3.2,2.4,0);
-    emit('smoke',p,_v.set(rvn()*3,5*k,rvn()*3),7*k,1.1,2.5,0);
-    for(let i=0;i<2;i++) emit('smoke',p,_v.set(hx_*14+rvn()*16,(14+Math.random()*16)*k,hz_*14+rvn()*16),2.2*k,.7+Math.random()*.4,0,-30*k);   // estilhaços e torrões
-    if(Math.random()<.5) emit('fire',p,_v.set(rvn()*20,18+Math.random()*20,rvn()*20),1.5*k,.25,0,-40);                                        // faísca
+    emit('dirt',p,_v.set(hx_*9+rvn()*3,17*k,hz_*9+rvn()*3),7*k,2.2,3,-3);     // tufo de poeira subindo
+    emit('dirt',p,_v.set(hx_*5+rvn()*5,9*k,hz_*5+rvn()*5),8*k,2.6,3,-2);
+    emit('dust',p,_v.set(rvn()*9*k,2*k,rvn()*9*k),11*k,3.2,2.4,0);
+    for(let i=0;i<4;i++) emit('torrao',p,_v.set(hx_*14+rvn()*12*k,(12+Math.random()*16)*k,hz_*14+rvn()*12*k),.25*k,2,0,-26*k);   // estilhaços e torrões
+    for(let i=0;i<2;i++) emit('faisca',p,_v.set(rvn()*30,18+Math.random()*26,rvn()*30),.12*k,.45,0,-25);                       // faíscas
   }
 }
 const rvn=()=>Math.random()*2-1;
@@ -1631,7 +1779,7 @@ function flareSpawn(side,o){
   const pos=new V3().copy(o.pos).addScaledVector(fwd,-9).addScaledVector(up,-1).addScaledVector(right,side*2);
   const vel=new V3().copy(o.vel).multiplyScalar(.93).addScaledVector(right,side*(34+Math.random()*12)).addScaledVector(up,-22-Math.random()*8);
   core.position.copy(pos); halo.position.copy(pos); scene.add(core); scene.add(halo);
-  flareObjs.push({core,halo,pos,vel,t:0,life:3.8+Math.random()*.6,acc:0,ph:Math.random()*9});
+  flareObjs.push({core,halo,pos,vel,t:0,life:3.8+Math.random()*.6,acc:0,trl:null,ph:Math.random()*9});
   emit('flash',pos,o.vel,14,.08,0,0);
 }
 function updateFlares(dt){
@@ -1641,9 +1789,8 @@ function updateFlares(dt){
     const k=Math.min(1,f.t/.12)*sstep(f.life,f.life-.7,f.t), fl=.75+.25*Math.sin(f.t*47+f.ph)*Math.sin(f.t*31+f.ph*2)+.12*Math.random();
     const d=f.pos.distanceTo(camera.position), far=clamp(d/250,1,6);   // de longe continua sendo um ponto visível
     f.core.position.copy(f.pos); f.halo.position.copy(f.pos); f.core.scale.setScalar(9*k*fl*far); f.halo.scale.setScalar(30*k*fl*far); f.halo.material.opacity=.55*k;
-    f.acc+=dt; while(f.acc>.06){ f.acc-=.06;
-      emit('white',f.pos,_v.copy(f.vel).multiplyScalar(.15).add(rv(3)),5,2.2+Math.random()*.8,6,2);
-      if(Math.random()<.6) emit('fire',f.pos,_v.copy(f.vel).multiplyScalar(.6).add(rv(14)),1.6,.45+Math.random()*.3,0,-26); }
+    smokeTrail(f,f.pos,3.8,'trilha',4.4,1.9,2.4,_v2.copy(f.vel).multiplyScalar(.1),3);
+    f.acc+=dt; while(f.acc>.04){ f.acc-=.04; emit('faisca',f.pos,_v2.copy(f.vel).multiplyScalar(.55+Math.random()*.3).add(rv(26)),.16,.6+Math.random()*.9,0,-15); }   // fagulhas caindo
     if(f.t>=f.life||f.pos.y<ground(f.pos.x,f.pos.z)){ f.dead=true; scene.remove(f.core); scene.remove(f.halo); f.core.material.dispose(); f.halo.material.dispose(); }
   }
   if(flareObjs.length) flareObjs=flareObjs.filter(f=>!f.dead);
@@ -1799,7 +1946,7 @@ const MISSIONS=[
 
 function clearWorld(){
   for(const a of [ents,missiles,bullets,bombs]){ for(const o of a) scene.remove(o.mesh); a.length=0; }
-  for(const p of parts){ scene.remove(p.sp); pool.push(p.sp); } parts.length=0; fx.length=0;
+  PN=0; abA=0; abOn=false; P.trl=null; fx.length=0;
   for(const f of flareObjs){ scene.remove(f.core); scene.remove(f.halo); } flareObjs=[]; flareQ=0;
 }
 // Avião novo em folha: comandos, avaria, combustível, armas da carga e trava
@@ -1930,13 +2077,8 @@ function syncThrottle(){ const h=160*P.thr; $('thrKnob').style.bottom=(15+h)+'px
 // Superfícies de comando do modelo: ângulo positivo = bordo de fuga para baixo (nos lemes, para a direita).
 // Em alta velocidade o comando elétrico usa deflexões menores; com o trem baixado os flaperons descem; freando na pista, tudo abre como freio aerodinâmico.
 const _sq=new Q(), _sx=new V3(1,0,0);
-// pós-combustor: acende e apaga aos poucos, pulsa de leve e fica mais comprido no ar rarefeito
-function flameUpd(){ const pw=sstep(.88,1,P.eng===undefined?P.thr:P.eng); FLT.value=mTime; FLP.value=pw; flamePose(P.mesh,pw); }
-function flamePose(mesh,pw){
-  const len=(.55+.45*pw)*(1+Math.min(Math.max(mesh.position.y,0),15000)/30000)*(1+.05*Math.sin(mTime*23)+.03*Math.sin(mTime*61));
-  for(const f of mesh.userData.flames){ f.visible=pw>.01; f.scale.z=len;
-    if(!f.userData.gl){ const g=new THREE.Sprite(new THREE.SpriteMaterial({map:glowT,color:0xffb265,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending})); g.position.z=.12; g.renderOrder=3; f.add(g); f.userData.gl=g; }   // clarão na boca do bocal
-    const g=f.userData.gl, k=1.5+.12*Math.sin(mTime*37); g.scale.set(k,k/len,1); g.material.opacity=.85*pw; } }
+// força do pós-combustor (0 a 1), acompanhando o motor; o jato em si é feito de partículas, em jetEmit()
+function flameUpd(){ abPw=sstep(.88,1,P.eng===undefined?P.thr:P.eng); }
 function moveSurfaces(dt,pitch,roll,yaw){ const S=P.mesh.userData.surf; if(!S) return;
   const k=Math.min(1,dt*9), fb=clamp(1.25-P.speed/420,.4,1), brake=Math.max(P.onGround&&P.thr<.05&&P.speed>12?1:0,P.brk||0), fl=(1-P.gearT)*.36, rd=(yaw+roll*.25)*.45*fb;
   const tg={eL:-pitch*.42*fb+roll*.2*fb, eR:-pitch*.42*fb-roll*.2*fb, aL:roll*.4*fb-brake*.5, aR:-roll*.4*fb-brake*.5,
@@ -2068,7 +2210,6 @@ function updatePlayer(dt){
         emit(wet?'white':'dust',_v,_v2.set((Math.random()-.5)*16,9+agl*.04,(Math.random()-.5)*16),18+agl*.07,1.4,2.3,0); } }
   }
   if(K.fire&&WEAP[wIdx].id==='gun') fireGun(dt);
-  if(P.hp<45&&Math.random()<dt*18) emit('smoke',_v.copy(P.pos).addScaledVector(fwd,8),rv(5),6,1.6,3.5,0);
   // trava
   const w=WEAP[wIdx];
   if(tgt&&!tgt.alive) tgt=null;
@@ -2133,7 +2274,7 @@ function updateProjectiles(dt){
     }else m.target=null;
     if(m.spd!==undefined){ m.spd=Math.min(m.cfg.speed,m.spd+900*dt); if(m.mesh.scale.x<1.4) m.mesh.scale.setScalar(Math.min(1.4,m.mesh.scale.x+1.6*dt)); }   // o motor leva um instante para levar o míssil à velocidade de cruzeiro
     m.pos.addScaledVector(m.dir,(m.spd!==undefined?m.spd:m.cfg.speed)*dt); orient(m.mesh,m.dir);
-    m.pt-=dt; if(m.pt<=0){ m.pt=.04; puff(m.pos,2.2); emit('fire',m.pos,ZERO,7,.1,0,0); }
+    smokeTrail(m,_v2.copy(m.pos).addScaledVector(m.dir,-4),3.4,'trilha',5.2,2.5,2.4,ZERO,5);
     if(hit&&m.duel==='eco') m.alive=false;                 // duelo: a cópia de quem atirou some, e a explosão vem quando o alvo confirma
     else if(hit){ if(m.duel==='real') NET.certo({t:'missil',id:m.did,r:'acerto'}); damage(hit,m.cfg.dmg); m.alive=false; boom(m.pos,25); }
     else if(m.pos.y<ground(m.pos.x,m.pos.z)){
@@ -2832,13 +2973,12 @@ function duelStatus(){
 }
 // ADVERSÁRIO: um item de ents movido pelos estados que chegam. É mostrado 100 ms no passado, entre dois estados conhecidos;
 // se faltarem dados, segue reto por no máximo 250 ms e para.
-const D_ATRASO=.1, D_EXTRA=.25, dFlp={value:0};
+const D_ATRASO=.1, D_EXTRA=.25;
 function clonaCaca(){                                    // Object3D.clone copia userData por JSON, e aqui ele guarda malhas: esvazia, clona e refaz as ligações
   const o=[], c=[]; P.mesh.traverse(n=>o.push(n)); const ud=o.map(n=>n.userData); for(const n of o) n.userData={};
   let m; try{ m=P.mesh.clone(true); }finally{ o.forEach((n,i)=>{ n.userData=ud[i]; }); }
   m.traverse(n=>c.push(n)); const de=new Map(o.map((n,i)=>[n,c[i]])), u=P.mesh.userData, dob=h=>Object.assign({},h,{pv:de.get(h.pv)});
-  m.userData.flames=u.flames.map(f=>{ const g=de.get(f); if(f.userData.gl){ g.userData.gl=de.get(f.userData.gl); g.userData.gl.material=f.userData.gl.material.clone(); }
-    g.traverse(n=>{ if(n.material&&n.material.uniforms){ const i=n.material.uniforms.inner.value; n.material=n.material.clone(); n.material.uniforms={time:FLT,pw:dFlp,inner:{value:i}}; } }); return g; });
+  m.userData.flames=u.flames.map(f=>de.get(f));   // bocas dos bocais: o jato do adversário sai delas, em partículas
   m.userData.gear=de.get(u.gear); if(u.gearRig) m.userData.gearRig={legs:u.gearRig.legs.map(dob),doors:u.gearRig.doors.map(dob)};
   for(const n in u.surf||{}) de.get(u.surf[n].pv).quaternion.copy(u.surf[n].base);                          // superfícies de comando em neutro
   m.visible=true; return m;
@@ -2862,7 +3002,7 @@ function rivalMostra(t){
   if(c&&t>=a.tm){ const k=(t-a.tm)/Math.max(1e-6,c.tm-a.tm); e.pos.fromArray(a.p).lerp(_v.fromArray(c.p),k); e.vel.fromArray(a.v).lerp(_v.fromArray(c.v),k); e.mesh.quaternion.fromArray(a.q).slerp(_rq.fromArray(c.q),k); }
   else{ e.vel.fromArray(a.v); e.pos.fromArray(a.p).addScaledVector(e.vel,clamp(t-a.tm,0,D_EXTRA)); e.mesh.quaternion.fromArray(a.q); }
   e.dir.set(0,0,-1).applyQuaternion(e.mesh.quaternion); e.eng=a.eng; e.gearT=a.gt; e.atira=a.f===1&&agora()-D.ultimo<.5;
-  dFlp.value=sstep(.88,1,e.eng); flamePose(e.mesh,dFlp.value); gearPose(e.mesh,e.gearT);
+  gearPose(e.mesh,e.gearT);
 }
 const D3=v=>[+v.x.toFixed(2),+v.y.toFixed(2),+v.z.toFixed(2)];
 function duelEstado(dt){                                 // 30 vezes por segundo, sem reenvio
@@ -2983,7 +3123,7 @@ function step(dt){
   { const w=state==='play'&&flareTTI<FL_WARN&&Math.floor(mTime*10)%2===0, b=$('flareBtn'); if(b.classList.contains('warn')!==w) b.classList.toggle('warn',w); }   // botão FLARE pisca durante o alarme
   const mode=updateCamera(state==='play'&&paused&&!REP.on?0:dt);
   updateAudio(dt,mode===7?0:mode); musicTick(dt);
-  trailsDraw(); if(isTouch&&state==='play'){ syncThrottle(); $('gearBtn').classList.toggle('on',P.gearT<1); }
+  partsDraw(); trailsDraw(); if(isTouch&&state==='play'){ syncThrottle(); $('gearBtn').classList.toggle('on',P.gearT<1); }
   TREES();
   skyDome.position.copy(camera.position);
   sun.position.copy(P.pos).addScaledVector(SUN,70); sun.target.position.copy(P.pos); sun.target.updateMatrixWorld();
