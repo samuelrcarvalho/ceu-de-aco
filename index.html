@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Céu de Aço</title>
-<meta name="claude:search" content="Céu de Aço é um jogo original de combate aéreo em 3D para navegador. O jogador pilota um caça, decola e pousa na base, alterna entre oito câmeras, trava alvos no radar e cumpre quatro missões (interceptação, ataque ao solo, escolta e ataque naval), além de um voo livre. Cenário de serras, vales, rios e lago, com HUD verde; funciona com teclado ou toque. Simulador de voo arcade, jogo de avião, dogfight.">
+<meta name="claude:search" content="Céu de Aço é um jogo original de combate aéreo em 3D para navegador. O jogador pilota um caça, decola e pousa na base, alterna entre oito câmeras, trava alvos no radar e cumpre quatro missões (interceptação, ataque ao solo, escolta e ataque naval), além de um voo livre. Cenário de cânions, rios e lago, com HUD verde; funciona com teclado ou toque. Simulador de voo arcade, jogo de avião, dogfight.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
 :root{--hud:#8dffc0;--bg:#0b1620;--card:rgba(9,20,30,.9);--line:rgba(141,255,192,.35);--warn:#ff5a4a}
@@ -153,7 +153,7 @@ const fbm=(x,z)=>vnoise(x,z)*.5+vnoise(x*2.1+7.3,z*2.1+3.1)*.25+vnoise(x*4.3+1.7
 const TS=56000, GN=1024, SEG=TS/GN, OCT=7, TILE=64, LOD_D=[7000,15000];
 const sstep=(a,b,v)=>{ const t=clamp((v-a)/(b-a),0,1); return t*t*(3-2*t); };
 const mix3=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
-// ruído de gradiente: devolve o valor (cerca de -.7 a .7) e deixa a inclinação em gnX e gnZ
+// ruído de gradiente (as camadas que esculpem o relevo): devolve o valor (cerca de -.7 a .7) e deixa a inclinação em gnX e gnZ
 const GRC=new Float64Array(256), GRS=new Float64Array(256); for(let i=0;i<256;i++){ GRC[i]=Math.cos(i*Math.PI/128); GRS[i]=Math.sin(i*Math.PI/128); }
 let gnX=0, gnZ=0;
 function gnoise(x,z){
@@ -178,27 +178,33 @@ function fbmRid(x,z,oct){
     const X=(.8*x-.6*z)*2.07-5.7, Z=(.6*x+.8*z)*2.07+13.9; x=X; z=Z; a*=.5; }
   return h;
 }
-const valley=(r,w)=>{ const t=clamp((r-.0115)/w,0,1); return 1-Math.pow(1-t,2.2); };   // perfil do vale: 0 no leito do rio, sobe firme na margem e suaviza até a serra
-function Hraw(x,z){
-  // MAPA FRACTAL: serras de cristas ramificadas e colinas erodidas, cortadas pela mesma rede de rios (e, portanto, a mesma costa) do mapa de cânions,
-  // com um lago e dois vales planos (base e complexo inimigo)
+// fenda: 1 no fundo e 0 fora dela, ao longo das linhas em que o ruído passa por zero (linhas compridas e estreitas); w = meia largura, em unidades do ruído
+const crack=(n,w)=>{ const t=Math.max(0,1-Math.abs(n)/w); return t*(2-t); };
+function Hraw(x0,z0){
+  // MAPA DE CÂNIONS ESCULPIDO: o desenho geral é o de sempre (planalto alto e irregular, cânion principal sinuoso e afluentes, serras, um lago e dois vales planos);
+  // por cima dele entram as camadas de ruído: bordas recortadas, cristas, erosão, paredões em degraus e fendas
+  // 1) recorte: desloca um pouco o ponto antes de ler o mapa, para beiradas de paredão e margens ficarem quebradas em todas as escalas
+  const x=x0+gnoise(x0/1100+4.4,z0/1100+2.6)*230+gnoise(x0/430+1.2,z0/430+6.6)*95+gnoise(x0/190+3.9,z0/190+0.7)*36, z=z0+gnoise(x0/1100+7.1,z0/1100+5.9)*230+gnoise(x0/430+9.4,z0/430+3.3)*95+gnoise(x0/190+5.5,z0/190+8.1)*36;
   const wx=x+(fbm(x/5200+3.1,z/5200+8.7)-.44)*2600, wz=z+(fbm(x/5200+11.3,z/5200+1.9)-.44)*2600;
-  const sh=gnoise(x/900+3.3,z/900+6.1)*.006+gnoise(x/370+8.2,z/370+1.4)*.003+gnoise(x/160+2.9,z/160+7.7)*.0015;   // recorte fino da costa
-  const r1=Math.abs(fbm(wx/9000+20.5,wz/9000+7.7)/.875-.5)+sh, r2=Math.abs(fbm(wx/5500+4.2,wz/5500+31.4)/.875-.5)+sh;
-  const c=Math.min(valley(r1,.13),.3+.7*valley(r2,.12));                        // 0 no leito do rio, 1 longe dele
-  // distorção de domínio: empurra o ponto antes de ler o ruído, para as serras fazerem curva em vez de seguir a grade
-  const qx=x+gnoise(x/5200+1.7,z/5200+9.2)*1900+gnoise(x/1300+4.4,z/1300+2.6)*260, qz=z+gnoise(x/5200+8.3,z/5200+2.8)*1900+gnoise(x/1300+7.1,z/1300+5.9)*260;
-  const low=fbm(x/12000+1.3,z/12000+5.1)/.875, mt=sstep(.3,.6,low);           // onde ficam as serras e onde ficam as colinas
-  const hills=120+low*420+fbmEro(qx/3600+31,qz/3600+12,OCT-1)*520;
-  const ridge=fbmRid(qx/5600+5.2,qz/5600+3.4,OCT), spur=fbmRid(qx/1500+2.4,qz/1500+8.8,OCT-3);   // serras grandes e, por cima, contrafortes e ravinas
-  let h=Math.max(60,hills+ridge*(420+1180*mt)+(spur-.4)*(260+400*mt))*c-45*(1-c);
-  if(h>1150) h=1150+560*(1-Math.exp(-(h-1150)/560));                           // os cumes se achatam aos poucos, sem passar de 1.710 m
-  h*=1-.4*sstep(2600,900,Math.abs(x))*sstep(13000,15000,z);                     // serra mais baixa ao sul da pista (mesmo assim, quem vem do sul tem de descer por cima dela; o caminho livre é o do norte)
-  let d=Math.hypot(x-4600,z+9600); h+=(-130-h)*sstep(4300,2500,d+(gnoise(x/2600+6.1,z/2600+4.7)*1100+gnoise(x/900+3.3,z/900+6.1)*420+gnoise(x/370+8.2,z/370+1.4)*160));     // lago
-  d=Math.hypot(x,z-12500); h+=(110-h)*sstep(1700,900,d);                        // vale da base aliada
-  h+=(118-h)*.95*sstep(1300,450,Math.abs(x))*sstep(6600,9200,z)*(1-sstep(12300,13300,z));   // corredor de saída da pista, rumo norte
-  d=Math.hypot(x+3000,z+9000); h+=(140-h)*sstep(2300,1200,d);                   // vale do complexo inimigo
-  h+=(-200-h)*sstep(25000,27500,Math.max(Math.abs(x),Math.abs(z)));             // borda do mundo
+  let plateau=650+(fbm(x/7000+1.3,z/7000+5.1)-.44)*1250+(fbm(x/1700+9,z/1700+4)-.44)*280;
+  const rg=1-Math.abs(2*vnoise(x/4200+7.7,z/4200+2.2)-1), sr=rg*rg*sstep(.42,.62,fbm(x/9000+40,z/9000+13)/.875);   // serras acima do planalto
+  plateau+=sr*520;
+  // 2) cristas e erosão: colinas sulcadas em todo o planalto e cristas ramificadas, mais altas nas serras
+  plateau+=fbmEro(x/2300+31,z/2300+12,OCT-1)*190+(fbmRid(x/3000+5.2,z/3000+3.4,OCT)-.42)*(230+420*sr);
+  const r1=Math.abs(fbm(wx/9000+20.5,wz/9000+7.7)/.875-.5), r2=Math.abs(fbm(wx/5500+4.2,wz/5500+31.4)/.875-.5);
+  const c=Math.min(sstep(.008,.06,r1),.3+.7*sstep(.008,.06,r2));              // 0 no leito do rio, 1 no planalto
+  let h=Math.max(120,plateau)*c-45*(1-c);
+  // 3) paredões em degraus: patamares de 170 m; o ruído sobe e desce a linha de cada degrau, e a parede é mais em pé que o patamar
+  if(h>0){ const th=170,k=h/th+gnoise(x/800+2.1,z/800+9.9)*.3*Math.min(1,h/th),f=Math.floor(k); h=h*.36+(f+sstep(.36,.64,k-f))*th*.64; }
+  // 4) fendas: sulcos estreitos cavados na altura (uns 150 e 90 m de boca), em trechos do planalto e nas beiradas; nunca abaixo do nível do rio
+  if(h>60){ const m=sstep(-.15,.2,gnoise(x0/3100+6.3,z0/3100+1.8)), d=crack(gnoise(x/1250+8.8,z/1250+4.1),.09)*170*m+crack(gnoise(x/560+2.7,z/560+7.4),.12)*70*sstep(.05,.3,gnoise(x0/1900+1.4,z0/1900+5.2)); h-=Math.min(d,(h-60)*.6); }
+  if(h>1300) h=1300+420*(1-Math.exp(-(h-1300)/420));                           // os cumes se achatam aos poucos, sem passar de 1.720 m
+  // áreas que o jogo precisa: aplicadas por último e na posição sem recorte
+  let d=Math.hypot(x-4600,z+9600); h+=(-130-h)*sstep(4300,2500,d);              // lago
+  d=Math.hypot(x0,z0-12500); h+=(110-h)*sstep(1500,850,d);                      // vale da base aliada
+  h+=(125-h)*.97*sstep(1000,450,Math.abs(x0))*sstep(7200,9200,z0)*(1-sstep(12300,13300,z0));   // corredor de saída da pista, rumo norte
+  d=Math.hypot(x0+3000,z0+9000); h+=(140-h)*sstep(1900,1150,d);                 // vale do complexo inimigo
+  h+=(-200-h)*sstep(25000,27500,Math.max(Math.abs(x0),Math.abs(z0)));           // borda do mundo
   return h;
 }
 let HF=null;
@@ -271,15 +277,15 @@ let seaMat=null;
         vec2 bw=nW.xz*nW.xz; bw/=max(bw.x+bw.y,1e-4);
         vec3 side=texture2D(map,vWp.zy*vec2(0.0023,0.0037)).rgb*bw.x+texture2D(map,vWp.xy*vec2(0.0023,0.0037)).rgb*bw.y;
         float streak=texture2D(map,vec2((vWp.x+vWp.z)*0.0085,vWp.y*0.0007)).r; streak=mix(0.72,streak,smoothstep(0.3,0.5,sl));                // escorridos verticais de erosão e água
-        float n2=texture2D(map,vWp.xz*0.00009+0.37).r, st=vWp.y*0.026+dot(vWp.xz,vec2(0.0031,-0.0019))+n1*5.0+n2*16.0;   // camadas dobradas e inclinadas, como em serra
+        float n2=texture2D(map,vWp.xz*0.00009+0.37).r, st=vWp.y*0.03+n1*4.0;
         float b1=smoothstep(0.3,0.7,sin(st)*0.5+0.5), b2=smoothstep(0.4,0.6,sin(st*2.7+1.3)*0.5+0.5), b3=sin(st*8.3+n1*5.0)*0.5+0.5;
         vec3 rock=mix(vec3(0.60,0.33,0.22),vec3(0.84,0.64,0.45),b1); rock=mix(rock,vec3(0.45,0.26,0.19),b2*0.45);
         rock*=0.9+0.2*b3;                                                                      // camadas finas dentro das camadas grossas
         rock=mix(rock,vec3(0.93,0.86,0.72),smoothstep(0.86,0.97,sin(st*1.31+2.0)*0.5+0.5)*0.55);   // faixas claras de calcário
         rock*=1.0-0.2*smoothstep(0.34,0.0,abs(sin(st*2.7+1.3)));                               // frestas escuras entre as camadas
-        // rocha maciça (cinza-parda) domina; as camadas só aparecem em manchas, para as faixas não esconderem a forma das serras
+        // manchas de rocha maciça (cinza-parda) entre as faixas, mais comuns no alto
         vec3 mass=mix(vec3(0.30,0.265,0.235),vec3(0.50,0.435,0.365),smoothstep(0.3,0.8,texture2D(map,vWp.xz*0.0019).r*0.6+n1*0.4)); mass=mix(mass,vec3(0.47,0.465,0.46),smoothstep(500.0,1300.0,vWp.y)*0.7);
-        rock=mix(rock,mass,0.62+0.33*smoothstep(0.45,0.75,n2*0.5+n1*0.5));
+        rock=mix(rock,mass,0.12+0.4*smoothstep(0.6,0.85,n2*0.5+n1*0.5)+0.2*smoothstep(900.0,1400.0,vWp.y));
         rock=mix(rock,vec3(0.70,0.68,0.64),smoothstep(1250.0,1600.0,vWp.y)*0.6);
         rock=mix(rock,vec3(0.30,0.33,0.30),smoothstep(6.0,-30.0,vWp.y)*0.7);
         rock*=mix(vec3(0.86),side,0.35)*1.12*(0.74+0.5*streak);
@@ -1586,7 +1592,7 @@ function nextCam(i,dir){ let m=i; if(m===undefined){ const n=CAMSEQ.length; let 
 /* ---------- missões (roteiros próprios) ---------- */
 const MISSIONS=[
  {name:'Céu Aberto',type:'Voo livre',free:true,
-  brief:'Voo de teste, sem inimigos nem objetivo. Use para treinar decolagem, trem de pouso, estol, câmeras e pouso, e para explorar as serras e os vales.',
+  brief:'Voo de teste, sem inimigos nem objetivo. Use para treinar decolagem, trem de pouso, estol, câmeras e pouso, e para explorar os cânions.',
   goals:['Voar à vontade pelo mapa','Nenhum inimigo no ar nem no solo'],
   setup(){ M.rtb=true; },
   status(){ return 'Voo livre'; },

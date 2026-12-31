@@ -14,8 +14,8 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 - Manter um arquivo só; preferir mudanças pequenas e testadas.
 
 ## Onde fica cada coisa em index.html
-- Terreno: `Hraw()` (mapa fractal), `H()`, `ground()`, `slopeAt()`, `forestAt()`, `buildWorld()` (malha, shader de rocha, mar, nuvens), `TREES`.
-- Terreno fractal: `Hraw()` soma `fbmEro()` (colinas erodidas) e `fbmRid()` (cristas) com distorção de domínio, sobre a rede de rios antiga (`valley()`), e só depois aplica lago, base, corredor da pista e complexo inimigo. A malha é em blocos com `THREE.LOD`; `H()` lê os mesmos triângulos da resolução cheia. Qualidade: `GN`, `OCT`, `LOD_D` (malha) e `DET_H`, `DET_L` (detalhe por pixel no shader, só visual, desligado no celular).
+- Terreno: `Hraw()` (mapa de cânion esculpido por fractal), `H()`, `ground()`, `slopeAt()`, `forestAt()`, `buildWorld()` (malha, shader de rocha, mar, nuvens), `TREES`.
+- Terreno fractal: `Hraw()` parte do mapa de cânions de sempre (planalto, rios, serras, patamares) e esculpe por cima, nesta ordem: recorte das bordas, erosão (`fbmEro()`) e cristas (`fbmRid()`), paredões em degraus, fendas (`crack()`, estreitas e na altura de verdade); lago, base, corredor da pista e complexo inimigo entram por último. A malha é em blocos com `THREE.LOD`; `H()` lê os mesmos triângulos da resolução cheia. Qualidade: `GN`, `OCT`, `LOD_D` (malha) e `DET_H`, `DET_L` (detalhe por pixel no shader, só visual, desligado no celular).
 - Avião: `raptorModel()` (reserva), `loadJetModel()` (glTF, trem de pouso, superfícies de comando), `moveSurfaces()`, `flameUpd()`.
 - Voo: `updatePlayer(dt)` — corrida no chão, decolagem, comando por carga G, estol, ar rarefeito, motor, pouso.
 - Câmeras: `CAMS`, `camSafe()`. A câmera ALVO (modo 3) mostra de perto o alvo selecionado (`camTg`), só imagem, sem mexer na simulação. Áudio: WebAudio sintetizado. Trilha sonora: `musicTick()`, `muStep()` (notas em `MU_CH` e `MU_LEAD`), volume em `MUSV`; volume dos demais sons em `SFXV` (`setSfx()`, ganho de `A.master`). Ajuda (tecla H): grupos de teclas em `HELP`, tela em `toggleHelp()`. HUD: funções `txt`, unidades em `setUnits`.
