@@ -28,6 +28,8 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 - `tests/*.py` usam Playwright + Chrome sem tela. Eles geram `test.html` trocando as URLs de CDN por `tests/vendor/`.
 - Os caminhos dentro dos scripts (`/home/claude/game`, `/home/claude/test`) são do ambiente antigo: ajustar antes de rodar.
 - Sem Playwright, dá para testar com o Chrome instalado: abrir sem tela com `--remote-debugging-port` e comandar pelo protocolo DevTools usando o `WebSocket` do Node (sem dependências).
+- Kit pronto em `tests/kit/` (Chrome sem tela, sem dependências): `tests/kit/run.sh replay` (replay tem de dar `firstDiff` -1), `run.sh eval <arquivo.js> [png]`, `run.sh bench "bench=1&t=20&sync=1&max=1"`. `KIT_PORT` muda as portas.
+- Medição de desempenho: abrir o jogo com `?bench=1` roda um voo fixo de 60 s (`benchFly()`) e mostra FPS e tempo por quadro; `sync=1` inclui a placa de vídeo, `max=1` roda sem esperar a tela, `t=` muda a duração. Resultado em `window.__bench`.
 - Ganchos de teste na página: `window.__noLoop`, `window.__noRender`, `window.__game` (step, startMission, P, K, state, rep), `window.__dbg` (camera, renderer, scene, H).
 
 ## Pendências e cuidados
