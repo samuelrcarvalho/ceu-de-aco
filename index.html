@@ -1250,7 +1250,7 @@ function partsStep(dt){
   for(let i=PN-1;i>=0;i--){
     const o=i*PST, t=PD[o+6]+=dt, life=PD[o+7];
     if(t>=life){ PN--; if(i<PN) PD.copyWithin(o,PN*PST,PN*PST+PST); continue; }
-    const T=PTL[PD[o+14]], k=t/life; PD[o+12]+=PD[o+13]*dt*(1-k)*(1-k);   // o giro freia com a idade
+    const T=PTL[PD[o+14]], k=t/life; PD[o+12]+=PD[o+13]*dt*(1-k);   // o giro freia com a idade
     if(T.at&&k<.45){ const c=1-sstep(.12,.45,k); PD[o]+=jetD.x*c; PD[o+1]+=jetD.y*c; PD[o+2]+=jetD.z*c; }   // o jato acompanha o avião e vai ficando para trás ao esfriar
     if(T.drag){
       let wx=WIND.x*T.wind*gust, wy=T.rise, wz=WIND.z*T.wind*gust;
@@ -1273,9 +1273,9 @@ function partsDraw(){
   if(window.__noRender) return;
   camera.updateMatrixWorld(); const cp=camera.position, f=camera.getWorldDirection(_pf), out=partB.array; let n=0;
   _pc.fill(0);
-  for(let i=0;i<PN;i++){ const o=i*PST, T=PTL[PD[o+14]], d=(PD[o]-cp.x)*f.x+(PD[o+1]-cp.y)*f.y+(PD[o+2]-cp.z)*f.z-(T.mode===1&&T!==PTYPE.miolo?PD[o+8]*.3:0)-(T===PTYPE.bola&&PD[o+18]>1?PD[o+8]*1.4*(PD[o+18]-1)*Math.max(0,1-PD[o+6]/PD[o+7]*1.6):0);   // clarões e o miolo quente da explosão vão um pouco para a frente na ordem, para o centro brilhar através da fumaça
+  for(let i=0;i<PN;i++){ const o=i*PST, T=PTL[PD[o+14]], d=(PD[o]-cp.x)*f.x+(PD[o+1]-cp.y)*f.y+(PD[o+2]-cp.z)*f.z, db=d-(T.mode===1&&T!==PTYPE.miolo?PD[o+8]*.3:0)-(T===PTYPE.bola&&PD[o+18]>1?PD[o+8]*1.4*(PD[o+18]-1)*Math.max(0,1-PD[o+6]/PD[o+7]*1.6):0);   // clarões e o miolo quente da explosão vão um pouco para a frente na ordem, para o centro brilhar através da fumaça
     if(d<1&&T.mode!==1){ _pk[i]=65535; continue; }
-    const b=2047-Math.min(2047,Math.floor(Math.log(Math.max(1,d))*193)); _pk[i]=b; _pc[b+1]++; n++; }
+    const b=2047-Math.min(2047,Math.floor(Math.log(Math.max(1,db))*193)); _pk[i]=b; _pc[b+1]++; n++; }
   for(let b=0;b<2048;b++) _pc[b+1]+=_pc[b];
   for(let i=0;i<PN;i++) if(_pk[i]!==65535) _po[_pc[_pk[i]]++]=i;
   for(let j=0;j<n;j++){ const o=_po[j]*PST, q=j*16, T=PTL[PD[o+14]], k=PD[o+6]/PD[o+7], hot=PD[o+18], cl=hot===1?T.cool:Math.min(.95,T.cool*hot), hk=k<cl?Math.pow(1-k/cl,.8):0, al=T.a2===undefined?T.a:T.a2+(T.a-T.a2)*Math.min(1,hk*2), sh=T.mode===1?1:PD[o+11], e=T.mode===0?k*(2-k):k;   // a fumaça cresce depressa no começo e devagar no fim
