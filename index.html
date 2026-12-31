@@ -1260,6 +1260,7 @@ function musicTick(dt){
 }
 // o navegador só libera som depois de um clique, toque ou tecla: o primeiro deles liga o áudio (e a música do menu)
 addEventListener('pointerdown',initAudio,true); addEventListener('keydown',initAudio,true);
+addEventListener('pointerdown',()=>window.focus(),true);   // dentro de um iframe (portais): o preventDefault dos cliques no voo impede o navegador de devolver o teclado ao jogo
 
 /* ---------- utilidades ---------- */
 const _m=new THREE.Matrix4(), _v=new V3(), _v2=new V3();

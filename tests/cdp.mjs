@@ -59,6 +59,9 @@ export async function open({root=RAIZ,arquivos={},page='/index.html',lang='pt-BR
   if(esperar) await ate('!!window.__game');
   return {ev,ate,errors,urls,ms:Date.now()-t0,base,
     async key(code,{ctrl,shift}={}){ await ev(`for(const t of ['keydown','keyup']) dispatchEvent(new KeyboardEvent(t,{code:${JSON.stringify(code)},ctrlKey:${!!ctrl},shiftKey:${!!shift},bubbles:true,cancelable:true}))`); },
+    // mouse e teclado de verdade: passam pelo foco do navegador, ao contrário de key(), que entrega o evento direto à página
+    async clique(x,y){ for(const type of ['mousePressed','mouseReleased']) await cmd('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1}); await pausa(100); },
+    async tecla(code,key,n){ for(const type of ['rawKeyDown','keyUp']) await cmd('Input.dispatchKeyEvent',{type,code,key,windowsVirtualKeyCode:n}); await pausa(100); },
     async shot(p){ await writeFile(p,Buffer.from((await cmd('Page.captureScreenshot',{format:'png'})).data,'base64')); },
     async close(){ await cmd('Target.disposeBrowserContext',{browserContextId},null); ws.close(); srv.closeAllConnections(); srv.close(); }};
 }

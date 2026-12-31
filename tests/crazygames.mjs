@@ -52,6 +52,14 @@ for(const [o,v] of [[{locale:'pt-BR'},'pt-BR'],[{locale:'de-DE',lang:'pt-BR'},'e
 { const p=await abre({sdk:sdk({init:'new Promise(r=>setTimeout(r,4000))'})}); await p.ev('__dbg.renderer.render=()=>{}; __game.startMission(0); __game.step(1/60)'); eq('SDK atrasado: ainda sem aviso',await p.ev('ev.slice()'),[]);
   await p.ate('ev.length>0',5000).catch(()=>{}); await p.ev('__game.action("pause"); __game.step(1/60)'); eq('SDK atrasado: avisa ao chegar e segue avisando',await p.ev('ev.slice()'),['start','stop']); await p.close(); }
 
+// --- dentro de um iframe, como no portal: clicar no jogo devolve o teclado a ele
+{ const p=await abre({page:'/quadro.html',arquivos:{'/quadro.html':join(RAIZ,'tests/quadro.html')},esperar:false}); await p.ate('!!frames[0].__game');
+  const pausa=async()=>{ await p.tecla('KeyP','p',80); const v=await p.ev('frames[0].__game.info().paused'); if(v) await p.ev('frames[0].__game.action("pause")'); return v; };
+  const botao=async q=>{ const [x,y]=await p.ev(`(()=>{ const b=frames[0].document.querySelector('${q}'); b.scrollIntoView({block:'center'}); const r=b.getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2+40]; })()`); await p.clique(x,y); };
+  await botao('[data-m="0"]'); await botao('[data-go]'); eq('iframe: teclas funcionam depois de decolar',[await p.ev('frames[0].__game.state()'),await pausa()],['play',true]);
+  await p.clique(20,15); eq('iframe: clique fora tira o teclado do jogo',await pausa(),false);
+  await p.clique(450,270); eq('iframe: clique na tela do voo devolve o teclado',await pausa(),true); eq('iframe: sem erros',p.errors,[]); await p.close(); }
+
 // --- SDK com problema: o menu aparece mesmo assim
 for(const [n,s] of [['bloqueado','ERRO'],['script não responde','PENDURA'],['init nunca termina',sdk({init:'new Promise(()=>{})'})],['init falha',sdk({init:'Promise.reject({code:"other"})'})],['ambiente disabled',sdk({env:'disabled'})]]){
   const p=await abre({sdk:s}); const menu=await p.ev(`!!document.querySelector('[data-m]')`); ok('SDK '+n+': menu em até 4 s',menu&&p.ms<4000,p.ms); console.log('      '+p.ms+' ms');
