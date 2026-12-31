@@ -14,7 +14,8 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 - Manter um arquivo só; preferir mudanças pequenas e testadas.
 
 ## Onde fica cada coisa em index.html
-- Terreno: `Hraw()` (mapa de cânion), `H()`, `ground()`, `slopeAt()`, `forestAt()`, `buildWorld()` (malha, shader de rocha, mar, nuvens), `TREES`.
+- Terreno: `Hraw()` (mapa de cânion esculpido por fractal), `H()`, `ground()`, `slopeAt()`, `forestAt()`, `buildWorld()` (malha, shader de rocha, mar, nuvens), `TREES`.
+- Terreno fractal: `Hraw()` parte do mapa de cânions de sempre (planalto, rios, serras, patamares) e esculpe por cima, nesta ordem: recorte das bordas, erosão (`fbmEro()`) e cristas (`fbmRid()`), paredões em degraus, fendas (`crack()`, estreitas e na altura de verdade); lago, base, corredor da pista e complexo inimigo entram por último. A malha é em blocos com `THREE.LOD`; `H()` lê os mesmos triângulos da resolução cheia. Qualidade: `GN`, `OCT`, `LOD_D` (malha) e `DET_H`, `DET_L` (detalhe por pixel no shader, só visual, desligado no celular).
 - Vegetação procedural: `TREES` (três camadas instanciadas em volta da câmera: árvores com impostor de longe, sub-bosque, capim), espécie por altitude/encosta/umidade/ruído em `treeKind()`. Qualidade e alcance: `VEG_NEAR`, `VEG_FAR`, `VEG_THIN` (raleamento de longe), `VEG_BUSH`, `VEG_GRASS`, `VEG_GRASS_N`, `VEG_MS`. `TREE_ST` é a grade das árvores (20 m) e muda a colisão.
 - As árvores COLIDEM: desenho (`genTrees()`) e colisão (`treeHit()`, copa por espécie em `TREE_HIT`) saem da mesma função `treeAt()`; densidade em `forestAt()` (mata até encostas de 32° a 40°, clareiras da base, da aproximação e dos alvos). Sub-bosque e capim são só visuais.
 - Avião: `raptorModel()` (reserva), `loadJetModel()` (glTF, trem de pouso, superfícies de comando), `moveSurfaces()`, `flameUpd()`.
