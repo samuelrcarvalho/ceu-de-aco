@@ -111,7 +111,8 @@ const isTouch=('ontouchstart' in window)||navigator.maxTouchPoints>0;
 
 /* ---------- cena ---------- */
 const glc=$('gl'), hudc=$('hud'), hx=hudc.getContext('2d');
-const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:true});
+const GL2=!!window.WebGL2RenderingContext;      // com WebGL2 a cena é desenhada num alvo próprio já suavizado (nuvens volumétricas), então a tela não precisa suavizar de novo
+const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:!GL2});
 const DPR=Math.min(window.devicePixelRatio||1,2);
 renderer.setPixelRatio(DPR);
 const scene=new THREE.Scene();
@@ -315,32 +316,9 @@ let seaMat=null;
         gl_FragColor=vec4(c,a); }`});
   const sea=new THREE.Mesh(sg,seaMat);
   sea.renderOrder=1; scene.add(sea);
-  // NUVENS: cada cúmulo é um aglomerado de tufos (sprites). Três texturas de tufo com borda esgarçada; a cor de cada tufo
-  // depende de onde ele fica na nuvem: claro e quente no lado do sol e no topo, cinza-azulado na base e no lado da sombra.
+  // os cúmulos são volumétricos (NUV, logo abaixo); aqui ficam só os cirros
+  seed=1608713437;                                          // ponto em que os antigos cúmulos deixavam o sorteio: mantém iguais os cirros e a recarga dos inimigos
   let cs=23; const cr=()=>{cs=(cs*16807)%2147483647;return cs/2147483647;};
-  const puffTex=()=>{ const c=document.createElement('canvas'); c.width=c.height=256; const x=c.getContext('2d');
-    for(let i=0;i<150;i++){ const a=cr()*6.28, d=Math.pow(cr(),.75)*78, cx=128+Math.cos(a)*d, cy=128+Math.sin(a)*d*.82, r=14+cr()*30*(1-d/110);
-      const g=x.createRadialGradient(cx,cy,0,cx,cy,r); g.addColorStop(0,'rgba(255,255,255,.2)'); g.addColorStop(.55,'rgba(255,255,255,.09)'); g.addColorStop(1,'rgba(255,255,255,0)'); x.fillStyle=g; x.fillRect(cx-r,cy-r,r*2,r*2); }
-    x.globalCompositeOperation='destination-out';                          // "mordidas" na borda, para ela ficar irregular
-    for(let i=0;i<70;i++){ const a=cr()*6.28, d=80+cr()*45, cx=128+Math.cos(a)*d, cy=128+Math.sin(a)*d, r=10+cr()*22;
-      const g=x.createRadialGradient(cx,cy,0,cx,cy,r); g.addColorStop(0,'rgba(0,0,0,.5)'); g.addColorStop(1,'rgba(0,0,0,0)'); x.fillStyle=g; x.fillRect(cx-r,cy-r,r*2,r*2); }
-    return new THREE.CanvasTexture(c); };
-  const ptexs=[puffTex(),puffTex(),puffTex()];
-  const tones=[0xffffff,0xfff6e8,0xeef1f6,0xd6dde8,0xb9c4d3,0x98a6b9];   // do topo ensolarado à base em sombra
-  const mats=[]; for(const t of ptexs) for(const c of tones) mats.push(new THREE.SpriteMaterial({map:t,color:c,transparent:true,depthWrite:false,fog:true,opacity:.92}));
-  for(let i=0;i<46;i++){
-    const cx=(rnd()-.5)*54000, cz=(rnd()-.5)*54000, cy=2400+rnd()*2400, big=rnd()<.25?1.7:1;
-    const rx=(700+rnd()*1500)*big, rz=(520+rnd()*1100)*big, ry=(170+rnd()*280)*big, n=Math.round((11+rnd()*9)*big);
-    for(let k=0;k<n;k++){
-      const a=rnd()*6.28, d=Math.sqrt(rnd()), up=Math.pow(rnd(),.8);                                   // up: 0 = base, 1 = topo
-      const ox=Math.cos(a)*d*rx*(1-up*.5), oz=Math.sin(a)*d*rz*(1-up*.5), oy=up*ry*2.4*(1-d*.45);
-      const lit=clamp(.5+.5*(ox*SUN.x+oz*SUN.z)/Math.max(rx,rz)+up*.65-.15,0,1);                       // lado do sol + altura
-      const tone=lit>.8?(rnd()<.5?0:1):lit>.62?2:lit>.44?3:lit>.26?4:5;
-      const sp=new THREE.Sprite(mats[Math.floor(rnd()*3)*tones.length+tone]);
-      const sc=(480+rnd()*640)*(1.2-up*.5)*Math.sqrt(big);
-      sp.position.set(cx+ox,cy+oy,cz+oz); sp.scale.set(sc*1.45,sc*.92,1); sp.renderOrder=2; scene.add(sp);
-    }
-  }
   // cirros: véus finos e esticados bem acima dos cúmulos
   const cc=document.createElement('canvas'); cc.width=512; cc.height=256; const cx2=cc.getContext('2d');
   for(let i=0;i<260;i++){ const X=cr()*512, Y=40+cr()*176, L=60+cr()*200, W=3+cr()*10; const g=cx2.createLinearGradient(X-L/2,0,X+L/2,0);
@@ -352,6 +330,139 @@ let seaMat=null;
   for(let i=0;i<12;i++){ const m=new THREE.Mesh(new THREE.PlaneGeometry(15000+rnd()*14000,6000+rnd()*5000),cirM); m.rotation.x=-Math.PI/2; m.rotation.z=rnd()*3.14;
     m.position.set((rnd()-.5)*60000,9200+rnd()*2600,(rnd()-.5)*60000); m.renderOrder=2; scene.add(m); }
 })();
+/* ---------- nuvens volumétricas ----------
+   Camada de cúmulos entre NV_Y0 e NV_Y1, só visual (não entra na simulação). A cada quadro (nvRender):
+   1. a cena sólida é desenhada num alvo com textura de profundidade (com suavização de serrilhado);
+   2. num alvo menor, cada ponto da tela marcha um raio pela camada, até a nuvem fechar ou bater na cena: a densidade vem de um ruído 3D gerado aqui e de um
+      mapa de cobertura; a luz do sol perde força dentro da nuvem (Beer-Lambert), com a borda prateada da função de fase de Henyey-Greenstein;
+   3. o resultado é ampliado sem vazar por cima do contorno do avião e do relevo, e os efeitos sem profundidade (fumaça, chamas, rastros) entram por cima, já no lugar certo.
+   Precisa de WebGL2 (textura 3D). Sem ele o jogo desenha a cena direto, sem os cúmulos. */
+const NV_Y0=2400, NV_Y1=4800;      // base e topo da camada (m); a faixa úmida de P.hum acompanha estas alturas
+const NV_PASSOS=96;                // máximo de passos por raio: menos = mais rápido, com nuvens distantes mais falhadas
+const NV_LUZ=4;                    // passos em direção ao sol, em cada ponto dentro da nuvem
+const NV_ESC=.5, NV_LINHAS=450;    // resolução da marcha: fração da tela, limitada a este número de linhas
+const NV_DENS=.011;                // quanto a nuvem cheia apaga por metro (visibilidade dentro dela: perto de 300 m)
+const NUV=GL2?(()=>{
+  // ruído 3D que se repete sem emenda: vermelho = forma dos tufos (Perlin com Worley), verde = detalhe da borda (Worley fino)
+  const N=64, md=(a,n)=>((a%n)+n)%n, h3=(x,y,z,s)=>hsh(x+y*57+s*1013,z+y*131+s*331);
+  const worley=(f,s)=>{ const pt=new Float32Array(f*f*f*3), out=new Float32Array(N*N*N);
+    for(let z=0;z<f;z++) for(let y=0;y<f;y++) for(let x=0;x<f;x++) for(let c=0;c<3;c++) pt[((z*f+y)*f+x)*3+c]=h3(x,y,z,s+c);
+    for(let z=0,i=0;z<N;z++) for(let y=0;y<N;y++) for(let x=0;x<N;x++,i++){ const px=x/N*f, py=y/N*f, pz=z/N*f, cx=px|0, cy=py|0, cz=pz|0; let m=9;
+      for(let c=-1;c<2;c++) for(let b=-1;b<2;b++) for(let a=-1;a<2;a++){ const k=((md(cz+c,f)*f+md(cy+b,f))*f+md(cx+a,f))*3, dx=cx+a+pt[k]-px, dy=cy+b+pt[k+1]-py, dz=cz+c+pt[k+2]-pz, d=dx*dx+dy*dy+dz*dz; if(d<m) m=d; }
+      out[i]=1-Math.min(1,Math.sqrt(m)); }
+    return out; };
+  const val=(f,s,x,y,z)=>{ x*=f; y*=f; z*=f; const X=x|0, Y=y|0, Z=z|0, q=t=>t*t*(3-2*t), u=q(x-X), v=q(y-Y), w=q(z-Z), g=(a,b,c)=>h3((X+a)%f,(Y+b)%f,(Z+c)%f,s), L=(a,b,t)=>a+(b-a)*t;
+    return L(L(L(g(0,0,0),g(1,0,0),u),L(g(0,1,0),g(1,1,0),u),v),L(L(g(0,0,1),g(1,0,1),u),L(g(0,1,1),g(1,1,1),u),v),w); };
+  const norm=a=>{ const s=Float32Array.from(a).sort(), lo=s[s.length*.01|0], hi=s[s.length*.99|0]; for(let i=0;i<a.length;i++) a[i]=clamp((a[i]-lo)/(hi-lo),0,1); return a; };
+  const w4=worley(4,11), w8=worley(8,23), w16=worley(16,37), form=new Float32Array(N*N*N), det=new Float32Array(N*N*N);
+  for(let z=0,i=0;z<N;z++) for(let y=0;y<N;y++) for(let x=0;x<N;x++,i++){ const p=val(4,71,x/N,y/N,z/N)*.6+val(8,83,x/N,y/N,z/N)*.4;
+    form[i]=p*.45+w4[i]*.4+w8[i]*.22+w16[i]*.1; det[i]=w4[i]*.4+w8[i]*.35+w16[i]*.25; }
+  norm(form); norm(det);
+  const nd=new Uint8Array(N*N*N*2); for(let i=0;i<N*N*N;i++){ nd[i*2]=form[i]*255; nd[i*2+1]=det[i]*255; }
+  const ntex=new THREE.DataTexture3D(nd,N,N,N); ntex.format=THREE.RGFormat; ntex.internalFormat='RG8'; ntex.type=THREE.UnsignedByteType; ntex.minFilter=ntex.magFilter=THREE.LinearFilter; ntex.wrapS=ntex.wrapT=ntex.wrapR=THREE.RepeatWrapping; ntex.needsUpdate=true;
+  // mapa de cobertura visto de cima: vermelho = quanto há de nuvem no lugar, verde = altura que ela alcança
+  const W=256, cov=new Float32Array(W*W), alt=new Float32Array(W*W), cd=new Uint8Array(W*W*4);
+  for(let y=0,i=0;y<W;y++) for(let x=0;x<W;x++,i++){ const u=x/W, v=y/W; cov[i]=val(6,5,u,v,0)*.35+val(14,7,u,v,0)*.4+val(29,9,u,v,0)*.25; alt[i]=val(11,15,u,v,0)*.6+val(23,17,u,v,0)*.4; }
+  norm(cov); norm(alt); for(let i=0;i<W*W;i++){ cd[i*4]=cov[i]*255; cd[i*4+1]=alt[i]*255; cd[i*4+3]=255; }
+  const ctex=new THREE.DataTexture(cd,W,W,THREE.RGBAFormat); ctex.wrapS=ctex.wrapT=THREE.RepeatWrapping; ctex.magFilter=ctex.minFilter=THREE.LinearFilter; ctex.needsUpdate=true;
+
+  const full=new THREE.WebGLMultisampleRenderTarget(4,4,{format:THREE.RGBAFormat,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
+  full.depthTexture=new THREE.DepthTexture(4,4,THREE.UnsignedIntType);
+  const mkLow=()=>new THREE.WebGLRenderTarget(4,4,{format:THREE.RGBAFormat,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,depthBuffer:false}), raw=mkLow(), low=mkLow();
+  const quad=new THREE.PlaneGeometry(2,2), vs='void main(){ gl_Position=vec4(position.xy,0.0,1.0); }', cam=new THREE.Camera();
+  const pass=m=>{ const s=new THREE.Scene(), q=new THREE.Mesh(quad,m); q.frustumCulled=false; s.add(q); return s; };
+  const U={tN:{value:ntex},tC:{value:ctex},tD:{value:full.depthTexture},tR:{value:raw.texture},tL:{value:low.texture},tF:{value:full.texture},iP:{value:camera.projectionMatrixInverse},mW:{value:camera.matrixWorld},cp:{value:camera.position},
+    sunDir:{value:SUN},fullS:{value:new THREE.Vector2()},lowS:{value:new THREE.Vector2()},nf:{value:new THREE.Vector2(camera.near,camera.far)},vento:{value:0}};
+  const depthG='uniform highp sampler2D tD; uniform vec2 nf,fullS,lowS;\n'+
+    'float viewZ(ivec2 p){ float z=texelFetch(tD,p,0).r*2.0-1.0; return 2.0*nf.x*nf.y/(nf.y+nf.x-z*(nf.y-nf.x)); }\n'+
+    'ivec2 lowToFull(ivec2 p){ return ivec2((vec2(p)+0.5)*fullS/lowS); }\n';   // ponto da cena que representa cada ponto do alvo menor (a mesma conta na marcha e na ampliação)
+  const march=pass(new THREE.ShaderMaterial({uniforms:U,depthTest:false,depthWrite:false,vertexShader:vs,fragmentShader:`precision highp sampler3D;
+    uniform sampler3D tN; uniform sampler2D tC; uniform mat4 iP,mW; uniform vec3 cp,sunDir; uniform float vento;
+    ${depthG}
+    const float Y0=${NV_Y0.toFixed(1)}, Y1=${NV_Y1.toFixed(1)}, SIG=${NV_DENS};
+    vec3 skyCol(vec3 d){ float h=max(d.y,0.0); vec3 c=mix(vec3(0.761,0.851,0.922),vec3(0.40,0.65,0.90),smoothstep(0.0,0.24,h)); c=mix(c,vec3(0.12,0.34,0.70),smoothstep(0.14,0.9,h));
+      float s=max(dot(d,sunDir),0.0); return c+vec3(1.0,0.86,0.62)*pow(s,5.0)*0.22; }
+    // densidade (0 a 1) num ponto da camada; -1 = lugar sem nuvem nenhuma no mapa, dá para andar mais depressa
+    float dens(vec3 p,bool fino){
+      float h=(p.y-Y0)/(Y1-Y0); if(h<=0.0||h>=1.0) return 0.0;
+      p.x+=vento; vec2 w=texture(tC,p.xz/61000.0+0.37).rg; float c=smoothstep(0.44,0.74,w.r); if(c<=0.01) return -1.0;
+      float top=mix(0.22,1.0,c*(0.35+0.65*w.g)); if(h>top) return 0.0;
+      float k=h/top, perfil=smoothstep(0.0,0.07,h)*(1.0-smoothstep(0.35,1.0,k));      // base reta, topo arredondado
+      float d=texture(tN,p*vec3(1.0,1.25,1.0)/4300.0).r*0.75+0.25; d=(d*perfil-(1.0-c*0.72))/(c*0.72); if(d<=0.0) return 0.0;
+      if(fino){ float e=texture(tN,p/870.0).g*0.65+texture(tN,p/260.0).g*0.35; d-=(1.0-e)*0.62*(1.0-d)*(1.0-d); }
+      return clamp(d*2.6,0.0,1.0); }
+    float hg(float c,float g){ float g2=g*g; return (1.0-g2)/pow(1.0+g2-2.0*g*c,1.5); }
+    void main(){
+      ivec2 px=ivec2(gl_FragCoord.xy); vec4 v=iP*vec4(gl_FragCoord.xy/lowS*2.0-1.0,0.0,1.0); v.xyz/=-v.z;     // raio com 1 m de profundidade
+      vec3 rd=mat3(mW)*v.xyz; float len=length(rd); rd/=len;
+      float t0=0.0, t1=min(viewZ(lowToFull(px))*len,27000.0);
+      float iy=1.0/(abs(rd.y)<1e-5?1e-5:rd.y), a=(Y0-cp.y)*iy, b=(Y1-cp.y)*iy;
+      if(cp.y<Y0||cp.y>Y1) t0=max(min(a,b),0.0); t1=min(t1,max(a,b)); if(cp.y<Y0&&rd.y<=0.0||cp.y>Y1&&rd.y>=0.0) t1=-1.0;
+      gl_FragColor=vec4(0.0,0.0,0.0,1.0); if(t1<=t0) return;
+      float dit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));                  // pontilhado que troca as faixas dos passos por um grão fino
+      float cs=dot(rd,sunDir), fase=0.74+0.05*hg(cs,0.72)+0.05*hg(cs,-0.25);
+      vec3 L=vec3(0.0), sky=skyCol(rd); float T=1.0, t=t0, ds=max(28.0,t*0.022); t+=ds*dit;
+      for(int i=0;i<${NV_PASSOS};i++){
+        if(t>=t1||T<0.02) break;
+        ds=max(28.0,t*0.022); vec3 p=cp+rd*t; float d=dens(p,true);
+        if(d<=0.0){ t+=ds*(d<0.0?2.4:1.3); continue; }
+        ds*=0.75;
+        float tau=0.0, s=45.0, q=0.0;                                                                     // sombra: quanta nuvem há entre este ponto e o sol
+        for(int j=0;j<${NV_LUZ};j++){ tau+=max(dens(p+sunDir*(q+s*0.5),false),0.0)*s; q+=s; s*=2.0; }
+        tau*=SIG*0.5; float h=(p.y-Y0)/(Y1-Y0);
+        float luz=0.6*exp(-tau)+0.4*exp(-tau*0.2);                                                      // o segundo termo imita a luz que já ricocheteou várias vezes dentro da nuvem
+        vec3 c=vec3(1.0,0.94,0.85)*luz*fase*0.92+mix(vec3(0.36,0.42,0.50),vec3(0.44,0.51,0.60),smoothstep(0.0,0.6,h));
+        c=mix(c,sky,smoothstep(3500.0,25000.0,t));                                                         // névoa de distância: a nuvem se dissolve na cor do céu
+        float tr=exp(-d*SIG*min(ds,t1-t+ds*0.5)*(1.0-smoothstep(19000.0,26500.0,t)));
+        L+=T*(1.0-tr)*c; T*=tr; t+=ds; }
+      if(T<0.02){ L/=1.0-T; T=0.0; }
+      gl_FragColor=vec4(L,T); }`}));
+  // alisamento: média de 3x3 pontos do alvo menor na mesma distância da cena; desfaz o pontilhado da marcha
+  const blur=pass(new THREE.ShaderMaterial({uniforms:U,depthTest:false,depthWrite:false,vertexShader:vs,fragmentShader:`uniform sampler2D tR; ${depthG}
+    void main(){ ivec2 c=ivec2(gl_FragCoord.xy), mx=ivec2(lowS)-1; float z=min(viewZ(lowToFull(c)),27000.0), sw=0.0; vec4 s=vec4(0.0);
+      for(int j=-1;j<2;j++) for(int i=-1;i<2;i++){ ivec2 p=clamp(c+ivec2(i,j),ivec2(0),mx); float zi=min(viewZ(lowToFull(p)),27000.0), w=1.0/(0.03+abs(z-zi)/min(z,zi)); s+=texelFetch(tR,p,0)*w; sw+=w; }
+      gl_FragColor=s/sw; }`}));
+  // ampliação: média dos 4 pontos vizinhos do alvo menor, dando peso só aos que estão na mesma distância da cena que este ponto da tela
+  const comp=new THREE.Mesh(quad,new THREE.ShaderMaterial({uniforms:U,transparent:true,depthTest:false,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.SrcAlphaFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor,
+    vertexShader:vs,fragmentShader:`uniform sampler2D tL; ${depthG}
+    vec4 nuvem(float z){
+      vec2 q=gl_FragCoord.xy*lowS/fullS-0.5, f=fract(q); ivec2 b=ivec2(floor(q)), mx=ivec2(lowS)-1; float sw=0.0; vec4 s=vec4(0.0);
+      for(int j=0;j<2;j++) for(int i=0;i<2;i++){ ivec2 p=clamp(b+ivec2(i,j),ivec2(0),mx); float zi=min(viewZ(lowToFull(p)),27000.0);
+        float w=((i==0?1.0-f.x:f.x)*(j==0?1.0-f.y:f.y)+0.02)/(0.02+abs(z-zi)/min(z,zi)); s+=texelFetch(tL,p,0)*w; sw+=w; }
+      return s/sw; }
+    float zEm(ivec2 d){ return viewZ(clamp(ivec2(gl_FragCoord.xy)+d,ivec2(0),ivec2(fullS)-1)); }
+    void main(){
+      float z=zEm(ivec2(0)), zf=max(max(zEm(ivec2(1,0)),zEm(ivec2(-1,0))),max(zEm(ivec2(0,1)),zEm(ivec2(0,-1))));
+      vec4 s=nuvem(min(z,27000.0)); if(zf>z*1.5) s=mix(s,nuvem(min(zf,27000.0)),0.5);          // contorno suavizado: o ponto é metade objeto, metade fundo
+      if(s.a>0.998) discard; gl_FragColor=s; }`}));
+  comp.frustumCulled=false; comp.renderOrder=-20; comp.layers.set(1); scene.add(comp);
+  const out=pass(new THREE.ShaderMaterial({uniforms:U,depthTest:false,depthWrite:false,vertexShader:vs,fragmentShader:'uniform sampler2D tF; void main(){ gl_FragColor=vec4(texelFetch(tF,ivec2(gl_FragCoord.xy),0).rgb,1.0); }'}));
+  scene.traverse(o=>{ if(o.isLight) o.layers.enable(1); });                    // mesmas luzes nas duas passadas, para os materiais não serem refeitos a cada quadro
+  renderer.info.autoReset=false;                                               // os números de desenho somam todas as passadas do quadro
+  return {U,full,raw,low,march,blur,out,cam,v:new THREE.Vector3()};
+})():null;
+function nvResize(){
+  if(!NUV) return; const s=renderer.getDrawingBufferSize(NUV.U.fullS.value), k=Math.min(NV_ESC,NV_LINHAS/s.y);
+  NUV.full.setSize(s.x,s.y); NUV.U.lowS.value.set(Math.max(1,Math.round(s.x*k)),Math.max(1,Math.round(s.y*k))); for(const t of [NUV.raw,NUV.low]) t.setSize(NUV.U.lowS.value.x,NUV.U.lowS.value.y);
+}
+function nvRender(){
+  if(!NUV){ renderer.render(scene,camera); return; }
+  renderer.info.reset(); NUV.U.vento.value=mTime*9;                            // vento pelo tempo da missão: o replay mostra as mesmas nuvens
+  scene.updateMatrixWorld(); const y=camera.position.y;
+  // efeitos sem profundidade: camada 1 (por cima da nuvem) se estão perto ou se não há nuvem entre eles e a câmera; senão camada 0 (a nuvem cobre)
+  scene.traverseVisible(o=>{ const m=o.material; if(!m||!m.transparent||m.depthWrite||o.renderOrder===-20) return;
+    const p=o.userData.nvPos||NUV.v.setFromMatrixPosition(o.matrixWorld);
+    o.layers.set((y<NV_Y0&&p.y<NV_Y0)||(y>NV_Y1&&p.y>NV_Y1)||p.distanceToSquared(camera.position)<250000?1:0); });
+  scene.autoUpdate=false;
+  renderer.setRenderTarget(NUV.full); renderer.render(scene,camera);
+  renderer.setRenderTarget(NUV.raw); renderer.render(NUV.march,NUV.cam);
+  renderer.setRenderTarget(NUV.low); renderer.render(NUV.blur,NUV.cam);
+  const bg=scene.background; scene.background=null; renderer.autoClear=false; renderer.shadowMap.autoUpdate=false; camera.layers.set(1);
+  NUV.full.depthBuffer=false;                                                  // a profundidade já foi copiada para a textura: na segunda passada basta copiar a cor
+  renderer.setRenderTarget(NUV.full); renderer.render(scene,camera); NUV.full.depthBuffer=true;
+  camera.layers.set(0); renderer.shadowMap.autoUpdate=true; scene.background=bg; scene.autoUpdate=true;
+  renderer.setRenderTarget(null); renderer.render(NUV.out,NUV.cam); renderer.autoClear=true;
+}
 function findSpot(x,z,test){
   for(let r=0;r<9000;r+=250) for(let a=0;a<6.28;a+=0.5){
     const px=x+Math.cos(a)*r, pz=z+Math.sin(a)*r; if(test(H(px,pz))) return [px,pz];
@@ -1190,7 +1301,7 @@ function makeTrail(){
   m.frustumCulled=false; m.renderOrder=3; g.setDrawRange(0,0); scene.add(m);
   return {mesh:m,pts:[],N};
 }
-const trails=[makeTrail(),makeTrail()];
+const trails=[makeTrail(),makeTrail()]; for(const t of trails) t.mesh.userData.nvPos=P.pos;   // a malha do rastro fica na origem: para as nuvens vale a posição do avião
 const _td=new V3(), _ts=new V3();
 function trailsPush(){
   if(REP.fast) return;
@@ -2061,7 +2172,7 @@ function updateCamera(dt){
 let Wd=0,Ht=0,U=1;
 const C_HUD='#8dffc0',C_WARN='#ff5a4a',C_ALLY='#6cc6ff',C_GND='#ffb347';
 function resize(){
-  Wd=innerWidth; Ht=innerHeight; renderer.setSize(Wd,Ht,false);
+  Wd=innerWidth; Ht=innerHeight; renderer.setSize(Wd,Ht,false); nvResize();
   camera.aspect=Wd/Ht; camera.updateProjectionMatrix();
   hudc.width=Wd*DPR; hudc.height=Ht*DPR; U=clamp(Math.min(Wd,Ht)/560,.62,1.35);
 }
@@ -2475,7 +2586,7 @@ function step(dt){
   skyDome.position.copy(camera.position);
   sun.position.copy(P.pos).addScaledVector(SUN,70); sun.target.position.copy(P.pos); sun.target.updateMatrixWorld();
   if(seaMat){ seaMat.uniforms.time.value=(performance.now()/1000)%3600; seaMat.uniforms.camPos.value.copy(camera.position); }
-  if(!window.__noRender){ renderer.render(scene,camera); drawHUD(mode); if(REP.on) repHud(); }
+  if(!window.__noRender){ nvRender(); drawHUD(mode); if(REP.on) repHud(); }
 }
 let last=performance.now();
 function loop(now){

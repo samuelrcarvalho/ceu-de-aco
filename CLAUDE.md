@@ -14,7 +14,8 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 - Manter um arquivo só; preferir mudanças pequenas e testadas.
 
 ## Onde fica cada coisa em index.html
-- Terreno: `Hraw()` (mapa de cânion), `H()`, `ground()`, `slopeAt()`, `forestAt()`, `buildWorld()` (malha, shader de rocha, mar, nuvens), `TREES`.
+- Terreno: `Hraw()` (mapa de cânion), `H()`, `ground()`, `slopeAt()`, `forestAt()`, `buildWorld()` (malha, shader de rocha, mar, cirros), `TREES`.
+- Nuvens volumétricas (cúmulos): `NUV` (ruído 3D, shaders e alvos), `nvRender()` (desenha o quadro inteiro: cena → marcha de raios → ampliação → efeitos → tela), `nvResize()`. Só visual; precisa de WebGL2 (sem ele não há cúmulos). Constantes: altitudes `NV_Y0`/`NV_Y1`, qualidade `NV_PASSOS`, `NV_LUZ`, `NV_ESC`, `NV_LINHAS`, densidade `NV_DENS`. Material transparente novo sem `depthWrite` é ordenado antes ou depois da nuvem pela posição do objeto; se a malha fica na origem, definir `userData.nvPos`.
 - Avião: `raptorModel()` (reserva), `loadJetModel()` (glTF, trem de pouso, superfícies de comando), `moveSurfaces()`, `flameUpd()`.
 - Voo: `updatePlayer(dt)` — corrida no chão, decolagem, comando por carga G, estol, ar rarefeito, motor, pouso.
 - Câmeras: `CAMS`, `camSafe()`. A câmera ALVO (modo 3) mostra de perto o alvo selecionado (`camTg`), só imagem, sem mexer na simulação. Áudio: WebAudio sintetizado. Trilha sonora: `musicTick()`, `muStep()` (notas em `MU_CH` e `MU_LEAD`), volume em `MUSV`; volume dos demais sons em `SFXV` (`setSfx()`, ganho de `A.master`). Ajuda (tecla H): grupos de teclas em `HELP`, tela em `toggleHelp()`. HUD: funções `txt`, unidades em `setUnits`.
