@@ -24,7 +24,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 #touch>*{pointer-events:auto}
 #flareBtn.warn{background:#ffb347;color:#10161c;border-color:#ffb347}
 #stick{position:absolute;left:0;top:0;width:132px;height:132px;margin:-66px 0 0 -66px;border-radius:50%;border:2px solid var(--line);background:rgba(141,255,192,.07);display:none;pointer-events:none!important}
-#thr{position:absolute;left:14px;bottom:16px;width:58px;height:190px;border-radius:12px;border:1.5px solid var(--line);background:rgba(9,20,30,.5);touch-action:none}
+#thr{position:fixed;display:none;cursor:ns-resize;left:14px;bottom:16px;width:58px;height:190px;border-radius:12px;border:1.5px solid var(--line);background:rgba(9,20,30,.5);touch-action:none}
 #thr::before{content:'';position:absolute;left:0;right:0;top:0;height:10%;border-radius:11px 11px 0 0;background:rgba(255,179,71,.28)}
 #thrFill{position:absolute;left:6px;right:6px;bottom:6px;height:0;border-radius:7px;background:rgba(141,255,192,.22)}
 #thrKnob{position:absolute;left:3px;right:3px;height:30px;margin-bottom:-15px;bottom:0;border-radius:8px;background:rgba(141,255,192,.75);color:#06231a;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;pointer-events:none}
@@ -34,9 +34,9 @@ button{font:inherit;color:inherit;cursor:pointer}
 #btns button.on{background:rgba(141,255,192,.3)}
 #btns .fire{grid-column:span 2;border-color:var(--warn);color:#ffb0a8}
 </style>
+<div id="thr"><div id="thrFill"></div><div id="thrKnob">POT</div></div>
 <div id="touch">
   <div id="stick"><div id="knob"></div></div>
-  <div id="thr"><div id="thrFill"></div><div id="thrKnob">POT</div></div>
   <div id="btns">
     <button data-a="cam">CAM</button><button data-a="hud">HUD</button><button data-a="target">ALVO</button><button data-a="weapon">ARMA</button>
     <button data-a="flare" id="flareBtn">FLARE</button><button data-a="gear" id="gearBtn">TREM</button><button data-a="pause">PAUSA</button>
@@ -152,6 +152,7 @@ const fbm=(x,z)=>vnoise(x,z)*.5+vnoise(x*2.1+7.3,z*2.1+3.1)*.25+vnoise(x*4.3+1.7
 const TS=56000, GN=512, SEG=TS/GN;
 const sstep=(a,b,v)=>{ const t=clamp((v-a)/(b-a),0,1); return t*t*(3-2*t); };
 const mix3=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+const HK=1.6;   // altura dos cânions: multiplica o planalto e as serras (leitos de rio, lago, base e vales ficam onde estão); tudo que depende da altitude acompanha
 function Hraw(x,z){
   // MAPA DE CÂNIONS: planalto alto e irregular, cortado por um cânion principal sinuoso e por afluentes,
   // com paredões em degraus, serras acima do planalto, um lago e dois vales planos (base e complexo inimigo)
@@ -161,14 +162,14 @@ function Hraw(x,z){
   plateau+=rg*rg*520*sstep(.42,.62,fbm(x/9000+40,z/9000+13)/.875);
   const r1=Math.abs(fbm(wx/9000+20.5,wz/9000+7.7)/.875-.5), r2=Math.abs(fbm(wx/5500+4.2,wz/5500+31.4)/.875-.5);
   const c=Math.min(sstep(.008,.06,r1),.3+.7*sstep(.008,.06,r2));              // 0 no leito do rio, 1 no planalto
-  let h=plateau*c-45*(1-c);
-  if(h>0){ const th=170,k=h/th,f=Math.floor(k); h=h*.42+(f+sstep(.3,.7,k-f))*th*.58; }   // patamares (mesas)
+  let h=plateau*HK*c-45*(1-c);
+  if(h>0){ const th=170*HK,k=h/th,f=Math.floor(k); h=h*.42+(f+sstep(.3,.7,k-f))*th*.58; }   // patamares (mesas)
   let d=Math.hypot(x-4600,z+9600); h+=(-130-h)*sstep(4300,2500,d);              // lago
   d=Math.hypot(x,z-12500); h+=(110-h)*sstep(1500,850,d);                        // vale da base aliada
   h+=(125-h)*.92*sstep(1000,450,Math.abs(x))*sstep(7200,9200,z)*(1-sstep(12300,13300,z));   // corredor de saída da pista, rumo norte
   d=Math.hypot(x+3000,z+9000); h+=(140-h)*sstep(1900,1150,d);                   // vale do complexo inimigo
   h+=(-200-h)*sstep(25000,27500,Math.max(Math.abs(x),Math.abs(z)));             // borda do mundo
-  return Math.min(h,1750);
+  return Math.min(h,1750*HK);
 }
 let HF=null, GCOL=null, GSH=null;   // alturas, cor e sombra do relevo em cada ponto da grade do terreno
 function H(x,z){
@@ -186,7 +187,7 @@ function forestAt(x,z,h,sl){
   const clear=sstep(700,1100,Math.hypot(x,z-12500))*sstep(650,1000,Math.hypot(x+3000,z+9000))   // sem mata em cima da base e do complexo inimigo
     *(1-(1-sstep(80,150,Math.abs(x)))*(1-sstep(2300,2800,Math.abs(z-12500))))                     // faixa de aproximação e de saída da pista
     *sstep(70,130,Math.hypot(x+2100,z+9500))*sstep(70,130,Math.hypot(x+3900,z+8100));             // clareira em volta das duas baterias antiaéreas
-  return clamp(f,0,1)*(1-sstep(.62,.84,sl))*(1-sstep(1250,1500,h))*sstep(5,16,h)*clear;
+  return clamp(f,0,1)*(1-sstep(.62,.84,sl))*(1-sstep(1250*HK,1500*HK,h))*sstep(5,16,h)*clear;
 }
 function groundTexture(){
   // grão do solo e da rocha: manchas, pedrisco, moitas e fissuras; repete sem emenda
@@ -220,7 +221,7 @@ let seaMat=null;
       c=mix3(c,SCRUB,sstep(.38,.6,fbm(x/2300+5,z/2300+22)/.875)*.8);
       c=mix3(c,GRASS,(1-sstep(30,300,h))*.85);
       c=mix3(c,WOOD,forestAt(x,z,h,sl)*.85);
-      c=mix3(c,SNOW,sstep(1480,1640,h+fbm(x/500,z/500)*100)*(1-sstep(.5,.9,sl)));
+      c=mix3(c,SNOW,sstep(1480*HK,1640*HK,h+fbm(x/500,z/500)*100)*(1-sstep(.5,.9,sl)));
       c=mix3(SAND,c,sstep(3,16,h));
     }
     col[i*3]=c[0]; col[i*3+1]=c[1]; col[i*3+2]=c[2];
@@ -244,13 +245,22 @@ let seaMat=null;
         vec2 bw=nW.xz*nW.xz; bw/=max(bw.x+bw.y,1e-4);
         vec3 side=texture2D(map,vWp.zy*vec2(0.0023,0.0037)).rgb*bw.x+texture2D(map,vWp.xy*vec2(0.0023,0.0037)).rgb*bw.y;
         float streak=texture2D(map,vec2((vWp.x+vWp.z)*0.0085,vWp.y*0.0007)).r;                // escorridos verticais de erosão e água
-        float st=vWp.y*0.03+n1*4.0;
-        float b1=smoothstep(0.3,0.7,sin(st)*0.5+0.5), b2=smoothstep(0.4,0.6,sin(st*2.7+1.3)*0.5+0.5), b3=sin(st*8.3+n1*5.0)*0.5+0.5;
-        vec3 rock=mix(vec3(0.60,0.33,0.22),vec3(0.84,0.64,0.45),b1); rock=mix(rock,vec3(0.45,0.26,0.19),b2*0.45);
-        rock*=0.9+0.2*b3;                                                                      // camadas finas dentro das camadas grossas
-        rock=mix(rock,vec3(0.93,0.86,0.72),smoothstep(0.86,0.97,sin(st*1.31+2.0)*0.5+0.5)*0.55);   // faixas claras de calcário
-        rock*=1.0-0.2*smoothstep(0.34,0.0,abs(sin(st*2.7+1.3)));                               // frestas escuras entre as camadas
-        rock=mix(rock,vec3(0.70,0.68,0.64),smoothstep(1250.0,1600.0,vWp.y)*0.6);
+        // ROCHA MACIÇA: sem camadas. O paredão é pedra inteira, rachada de cima a baixo por juntas verticais irregulares (dois jogos, em direções
+        // diferentes), que aparecem e somem ao longo da altura; cada coluna tem um tom. Tudo calculado, sem ler textura a mais (pesa no terreno inteiro).
+        float dC=length(vViewPosition), eJ=0.3+dC*0.0018, far=1.0-smoothstep(1800.0,5200.0,dC);              // de longe as juntas somem em vez de cintilar
+        float wb=sin(vWp.x*0.00047+vWp.z*0.00031+2.0*sin(vWp.z*0.0006+0.8));                              // -1 a 1, regiões de uns 10 km
+        float wc=sin(vWp.x*0.0041+2.1*sin(vWp.z*0.0033))*sin(vWp.z*0.0037+1.9*sin(vWp.x*0.0029)+vWp.y*0.004);   // manchas de 1 a 2 km
+        float ku=(vWp.x*0.83+vWp.z*0.56)/26.0+1.3*sin(vWp.y*0.006+wc*2.0)+(n1-0.75)*3.0, cb=floor(ku), fu=ku-cb;   // colunas de uns 26 m, tortas
+        float kv=(vWp.z*0.87-vWp.x*0.49)/11.0+0.9*sin(vWp.y*0.011+1.7)+(fine-0.75)*2.0, fv=fract(kv);            // jogo mais fino, em outra direção
+        float hb=fract(sin(cb*12.9898)*43758.5453);
+        vec3 rock=mix(vec3(0.64,0.46,0.33),vec3(0.79,0.63,0.46),smoothstep(-0.6,0.6,wc));                  // arenito, com manchas largas mais claras
+        rock=mix(rock,vec3(0.67,0.38,0.27),smoothstep(-0.2,0.7,wb)*0.6);                                   // regiões mais avermelhadas
+        rock*=0.88+0.24*hb*far;                                                                            // cada coluna num tom
+        float on1=smoothstep(0.25,0.6,sin(vWp.y*0.013+cb*2.4+n1*8.0)*0.5+0.5), on2=smoothstep(0.45,0.8,sin(vWp.y*0.021+floor(kv)*1.9)*0.5+0.5);
+        float jv=(1.0-smoothstep(0.0,eJ/26.0,min(fu,1.0-fu)))*on1, jw=(1.0-smoothstep(0.0,eJ/11.0,min(fv,1.0-fv)))*on2;
+        rock*=1.0-far*(0.45*jv+0.25*jw);
+        rock=mix(rock,vec3(0.66,0.65,0.62),smoothstep(${(1250*HK).toFixed(1)},${(1600*HK).toFixed(1)},vWp.y)*0.6);
+        rock=mix(rock,vec3(0.36,0.30,0.25),smoothstep(130.0,15.0,vWp.y)*0.45);                             // pé do paredão, escuro e terroso
         rock=mix(rock,vec3(0.30,0.33,0.30),smoothstep(6.0,-30.0,vWp.y)*0.7);
         rock*=side*1.12*(0.74+0.5*streak);
         rock=mix(rock,rock*vec3(0.62,0.6,0.62),smoothstep(0.55,0.75,streak)*smoothstep(0.45,0.7,sl)*0.6);   // verniz escuro nos trechos mais em pé
@@ -557,7 +567,7 @@ function groundCol(x,z,o){   // cor do terreno no ponto, já com a sombra do rel
 const nearWater=(x,z,r)=>Math.min(H(x+r,z),H(x-r,z),H(x,z+r),H(x,z-r))<1;
 const vegBase=(x,z)=>{ z-=12500; return (Math.abs(x)<75&&Math.abs(z)<830)||(x>0&&x<260&&Math.abs(z)<220); };   // pista, pátio, hangares e torre: nada cresce
 // frio (0 = vale quente, 1 = alto e frio): altitude, face da encosta (a que dá as costas para o sol é mais fria) e manchas largas de ruído
-const coldAt=(x,z,h,dx,dz)=>h/1050+(dx*SUN.x+dz*SUN.z)/120*.55+(fbm(x/1400+17,z/1400+51)/.875-.5)*.7;
+const coldAt=(x,z,h,dx,dz)=>h/(1050*HK)+(dx*SUN.x+dz*SUN.z)/120*.55+(fbm(x/1400+17,z/1400+51)/.875-.5)*.7;
 // espécies: 0 e 1 abetos, 2 pinheiro de copa chata, 3 e 4 copa larga, 5 álamo, 6 salgueiro
 function treeKind(x,z,h,dx,dz,r,q){
   if(h<45&&nearWater(x,z,130)&&r<.8) return r<.55?6:5;                          // margem
@@ -2106,7 +2116,7 @@ function startMission(i,rep){
   // decolagem: avião parado na cabeceira sul da pista, apontado para o norte
   P.rwy=M.base.pos.y+2; P.pos.set(M.base.pos.x,P.rwy+1.9,M.base.pos.z+690); P.speed=0; P.thr=0; P.onGround=true; P.airT=0; P.hdg=0; P.rot=0; P.gear=true; P.gearT=0; P.stall=0;
   camF.set(0,0,-1); camU.set(0,1,0);
-  state='play'; paused=false; $('panel').style.display='none'; $('touch').style.display=isTouch?'block':'none';
+  state='play'; paused=false; $('panel').style.display='none'; showCtl(true);
   say(MISSIONS[i].type.toUpperCase()+' · '+MISSIONS[i].name); say('Potência no máximo e puxe o manche a '+spdTxt(83)); radarUpd(); nextTarget();
 }
 
@@ -2153,6 +2163,8 @@ addEventListener('keydown',e=>{
 addEventListener('keyup',e=>{ if(KEYMAP[e.code]) K[KEYMAP[e.code]]=false; FK[e.code]=false; });
 addEventListener('blur',()=>{ for(const k in K) K[k]=false; for(const k in FK) FK[k]=false; });
 let stickX=0,stickY=0,stickId=null;
+function showCtl(on){ $('touch').style.display=on&&isTouch?'block':'none'; $('thr').style.display=on?'block':'none'; }   // botões de toque só no celular; a manete aparece sempre
+
 (function touchUI(){
   document.querySelectorAll('#btns button').forEach(b=>{
     const k=b.dataset.k, a=b.dataset.a;
@@ -2168,16 +2180,20 @@ let stickX=0,stickY=0,stickId=null;
   const tend=e=>{ if(e.pointerId===tid) tid=null; }; th.addEventListener('pointerup',tend); th.addEventListener('pointercancel',tend);
   addEventListener('contextmenu',e=>e.preventDefault());
 })();
-function syncThrottle(){ const h=160*P.thr; $('thrKnob').style.bottom=(15+h)+'px'; $('thrFill').style.height=h+'px'; $('thrKnob').style.background=P.thr>.9?'rgba(255,179,71,.9)':'rgba(141,255,192,.75)'; }
+function syncThrottle(){ const h=160*P.thr; $('thrKnob').textContent=Math.round(P.thr*100)+'%'; $('thrKnob').style.bottom=(15+h)+'px'; $('thrFill').style.height=h+'px'; $('thrKnob').style.background=P.thr>.9?'rgba(255,179,71,.9)':'rgba(141,255,192,.75)'; }
 
 (function screenControl(){
   // Toque em qualquer área livre da tela = manche: o ponto onde o dedo encosta vira o centro, e o arrasto é o comando.
   // Na câmera Órbita, a metade esquerda continua sendo o manche e a direita gira a câmera (pinça = zoom). Mouse: só gira a Órbita.
   const st=$('stick'), kn=$('knob'), pts=new Map(); let pinch=0, sx0=0, sy0=0, tapT=-1e9, tapX=0, tapY=0;
-  const playing=()=>state==='play'&&!paused;
+  const playing=()=>state==='play'&&!paused; let fireId=null;
   glc.addEventListener('pointerdown',e=>{
     if(!playing()) return;
-    const touch=e.pointerType!=='mouse', orbit=touch?(REP.on||camMode===5&&e.clientX>innerWidth*.45):true;   // mouse: arrastar gira a câmera em qualquer modo
+    const touch=e.pointerType!=='mouse';
+    if(!touch&&!REP.on){                                                                    // mouse na partida: botão esquerdo atira, o do meio centraliza a câmera, o direito arrastado gira
+      if(e.button===0){ fireId=e.pointerId; try{glc.setPointerCapture(e.pointerId);}catch(_){} action('fire'); K.fire=true; e.preventDefault(); return; }
+      if(e.button===1){ lookA=lookP=0; lookZ=1; e.preventDefault(); return; } }
+    const orbit=touch?(REP.on||camMode===5&&e.clientX>innerWidth*.45):true;   // mouse no replay: arrastar gira a câmera em qualquer modo
     try{glc.setPointerCapture(e.pointerId);}catch(_){}
     if(orbit){
       if(REP.on&&camMode===8&&e.button===0&&!e.shiftKey&&pts.size===0){                      // duplo clique ou dois toques no terreno: a câmera livre vai para lá
@@ -2203,10 +2219,10 @@ function syncThrottle(){ const h=160*P.thr; $('thrKnob').style.bottom=(15+h)+'px
       else if(camMode===9){ if(pinch>0&&d>0) rtD=clamp(rtD*pinch/d,150,3000); pinch=d; }
       else{ if(pinch>0&&d>0) orbD=clamp(orbD*pinch/d,9,260); pinch=d; orbAuto=false; } }
   });
-  const end=e=>{ if(e.pointerId===stickId){ stickId=null; stickX=stickY=0; st.style.display='none'; } pts.delete(e.pointerId); pinch=0; };
+  const end=e=>{ if(e.pointerId===fireId){ fireId=null; K.fire=false; } if(e.pointerId===stickId){ stickId=null; stickX=stickY=0; st.style.display='none'; } pts.delete(e.pointerId); pinch=0; };
   glc.addEventListener('pointerup',end); glc.addEventListener('pointercancel',end);
   glc.addEventListener('wheel',e=>{ if(!playing()) return; if(camMode===5){ orbD=clamp(orbD*Math.exp(e.deltaY*.0012),9,260); orbAuto=false; } else if(camMode===8) freeDolly(-clamp(e.deltaY,-300,300)*.0025); else if(camMode===9) rtD=clamp(rtD*Math.exp(e.deltaY*.0012),150,3000); else lookZ=clamp(lookZ*Math.exp(e.deltaY*.0012),.22,5); e.preventDefault(); },{passive:false});
-  glc.addEventListener('dblclick',()=>{ if(camMode===8) return; lookA=lookP=0; lookZ=1; });   // duplo clique devolve a câmera ao centro
+  glc.addEventListener('dblclick',()=>{ if(camMode===8||!REP.on) return; lookA=lookP=0; lookZ=1; });   // duplo clique devolve a câmera ao centro
 })();
 
 /* ---------- atualização ---------- */
@@ -2745,27 +2761,27 @@ function drawHUD(mode){
   txt('CAM '+CAMS[mode],ex,ey,9.5,'#e6f2ee','right');
   if(mode===3&&camTg) txt(camTg.alive?'ALVO · '+camTg.name+' · '+distTxt(camTg.pos.distanceTo(P.pos))+' · integridade '+Math.max(0,Math.round(camTg.hp/camTg.maxhp*100))+'%'+(isTouch?'':'  ·  T troca de alvo · arrastar gira · roda = zoom'):'ALVO DESTRUÍDO · '+camTg.name,cx,Ht-14*U,10,camTg.alive?'#e6f2ee':C_WARN,'center');
   if(mode===5&&camMode===5) txt(isTouch?'direita: arraste para girar, pinça = zoom · esquerda: manche':'arraste para girar · roda do mouse ou , e . para zoom',cx,isTouch?cy+128*U:Ht-14*U,10,'#e6f2ee','center');
-  if(!isTouch&&!paused&&mTime<14) txt('H = lista de teclas · arraste o mouse para girar a câmera, roda = zoom',cx,Ht-30*U,10,'#e6f2ee','center');
+  if(!isTouch&&!paused&&mTime<14) txt('H = lista de teclas · mouse: esquerdo atira, direito gira a câmera, roda = zoom',cx,Ht-30*U,10,'#e6f2ee','center');
   pausa();
 }
 
 /* ---------- telas ---------- */
 const card=$('card');
-function show(html){ card.innerHTML=html; $('panel').style.display='flex'; $('touch').style.display='none'; card.scrollTop=0; }
+function show(html){ card.innerHTML=html; $('panel').style.display='flex'; showCtl(false); card.scrollTop=0; }
 /* Ajuda (tecla H): grupos de teclas. Em cada linha, as teclas separadas por espaço viram tampas de tecla; "|" vira "ou"; "Mouse" fica como texto. */
 const HELP=[
  ['VOO',[['W S | ↑ ↓','arfagem: S ou ↓ puxa o nariz'],['A D | ← →','rolagem'],['Q E','leme'],['G','trem de pouso: recolher e baixar']]],
- ['MOTOR E FREIO',[['R F | + −','mais e menos potência; acima de 90% liga o pós-combustor'],['6 7 8 9','potência direto em 60, 70, 80 e 90%'],['0','motor em 0%'],['B','freio aerodinâmico e de roda enquanto segurar'],['Ctrl B','trava e destrava o freio']]],
- ['ARMAS',[['Espaço','disparar'],['Tab','trocar de arma'],['T','próximo alvo'],['V','flares: soltar quando o alarme tocar']]],
- ['CÂMERA E HUD',[['C X','próxima câmera e câmera anterior'],['1 2 3 4 5','câmera direta'],[', .','zoom na câmera Órbita'],['U','mostrar ou esconder o HUD'],['Mouse','arrastar gira a câmera em volta do avião, roda dá zoom, duplo clique centraliza']]],
+ ['MOTOR E FREIO',[['R F | + −','mais e menos potência; acima de 90% liga o pós-combustor'],['Mouse','arrastar a manete no canto esquerdo: a potência fica onde soltar'],['6 7 8 9','potência direto em 60, 70, 80 e 90%'],['0','motor em 0%'],['B','freio aerodinâmico e de roda enquanto segurar'],['Ctrl B','trava e destrava o freio']]],
+ ['ARMAS',[['Espaço','disparar'],['Mouse','botão esquerdo dispara'],['Tab','trocar de arma'],['T','próximo alvo'],['V','flares: soltar quando o alarme tocar']]],
+ ['CÂMERA E HUD',[['C X','próxima câmera e câmera anterior'],['1 2 3 4 5','câmera direta'],[', .','zoom na câmera Órbita'],['U','mostrar ou esconder o HUD'],['Mouse','botão direito arrastado gira a câmera em volta do avião, roda dá zoom, botão do meio centraliza']]],
  ['GERAL',[['P','pausa'],['H','abrir e fechar esta ajuda'],['Esc','fechar a ajuda']]],
  ['REPLAY',[['Espaço','pausar e continuar'],['← →','voltar e avançar 10 s'],['↑ ↓','velocidade'],['C X','trocar de câmera'],['1 2 3 4 5','câmera direta'],['6','câmera de rota, de trás e de longe; a roda muda a distância'],['L','câmera livre'],['W A S D','andar com a câmera livre'],['R F','subir e descer a câmera livre'],['Mouse','na câmera livre: roda aproxima e afasta, arrastar gira, botão direito ou Shift+arrastar desloca, duplo clique no terreno leva a câmera para lá, olhando o avião'],['Esc','sair do replay']]]];
 const KEYS=HELP.map(g=>'<div class="hg"><h3>'+g[0]+'</h3>'+g[1].map(r=>'<div class="hr"><span>'+r[0].split(' ').map(k=>k==='|'?'<i>ou</i>':k==='Mouse'?'Mouse':'<kbd>'+k+'</kbd>').join('')+'</span><span>'+r[1]+'</span></div>').join('')+'</div>').join('');
 function setPause(v){
   paused=v;
   if(v){ card.innerHTML='<h2>PAUSA</h2><p>'+MISSIONS[mIndex].name+'</p><button class="go" data-resume="1">CONTINUAR</button><button class="go ghost" data-go="'+mIndex+'">REINICIAR</button>'+(REC&&REC.dt.length?'<button class="go ghost" data-rep="1">REPLAY</button>':'')+'<button class="go ghost" data-menu="1">SAIR PARA O MENU</button>'+unitsHTML();
-    $('panel').style.display='flex'; $('touch').style.display='none'; }
-  else{ $('panel').style.display='none'; $('touch').style.display=isTouch?'block':'none'; }
+    $('panel').style.display='flex'; showCtl(false); }
+  else{ $('panel').style.display='none'; showCtl(true); }
 }
 function menu(){
   state='menu'; paused=false;
@@ -2834,7 +2850,7 @@ function recFrame(dt){
 }
 const repDur=()=>{ const n=REC.dt.length; return n?REC.t[n-1]+REC.dt[n-1]:0; }, repNow=()=>REP.i<REC.dt.length?REC.t[REP.i]:repDur();
 function repAt(t){ let lo=0, hi=REC.dt.length; while(lo<hi){ const m=(lo+hi)>>1; if(REC.t[m]<t) lo=m+1; else hi=m; } return lo; }   // quadro que começa no instante t
-function repUI(on){ $('rep').style.display=on?'flex':'none'; if(on){ $('touch').style.display='none'; $('panel').style.display='none'; } }
+function repUI(on){ $('rep').style.display=on?'flex':'none'; if(on){ showCtl(false); $('panel').style.display='none'; } }
 function repRestart(){ const q=REP.quiet; REP.quiet=true; startMission(REC.mi,true); REP.quiet=q; REP.i=0; REP.ai=0; REP.acc=0; REP.bad=false; repUI(true); }
 function repStart(){
   if(!REC||!REC.dt.length||REP.on) return;
@@ -2973,7 +2989,7 @@ function step(dt){
   { const w=state==='play'&&flareTTI<FL_WARN&&Math.floor(mTime*10)%2===0, b=$('flareBtn'); if(b.classList.contains('warn')!==w) b.classList.toggle('warn',w); }   // botão FLARE pisca durante o alarme
   const mode=updateCamera(state==='play'&&paused&&!REP.on?0:dt);
   updateAudio(dt,mode===7?0:mode); musicTick(dt);
-  partsDraw(); trailsDraw(); if(isTouch&&state==='play'){ syncThrottle(); $('gearBtn').classList.toggle('on',P.gearT<1); }
+  partsDraw(); trailsDraw(); if(state==='play'){ syncThrottle(); if(isTouch) $('gearBtn').classList.toggle('on',P.gearT<1); }
   TREES();
   skyDome.position.copy(camera.position);
   sun.position.copy(P.pos).addScaledVector(SUN,70); sun.target.position.copy(P.pos); sun.target.updateMatrixWorld();
