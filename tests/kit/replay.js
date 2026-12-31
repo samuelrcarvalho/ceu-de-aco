@@ -3,7 +3,7 @@
   const h=()=>{ let e=0,n=0; for(const x of G.ents()) if(x.alive){ e+=x.pos.x+x.pos.y*3+x.pos.z*7+x.hp; n++; } const i=G.info(); return [P.pos.x,P.pos.y,P.pos.z,P.speed,P.hp,e,n,G.missiles().length,i.ammo.join(','),i.mTime].join('|'); };
   const drive=f=>{ K.thrUp=P.thr<1; K.fire=false; K.rightk=K.left=K.down=false;
     if(P.onGround){ K.upk=P.speed>82; }
-    else{ K.upk=P.airT<4||(f%600<110); K.rightk=(f%900>700&&f%900<760); K.left=(f%900>300&&f%900<350); K.down=P.pos.y>2600&&!K.upk;
+    else{ K.upk=(P.airT<8&&fwd.y<.18)||(f%600<30&&fwd.y<.3);   /* voo arcade: puxar só até o nariz subir, senão o avião faz um looping rente ao chão */  K.down=!K.upk&&(fwd.y>.45||P.pos.y>2600); { const hi=P.airT>12, lv=up.y>.5; K.rightk=hi&&(f%900>700&&f%900<716); K.left=hi&&(f%900>300&&f%900<316); if(!lv){ K.upk=false; K.left=right.y<0; K.rightk=right.y>0; } }   /* rolagem curta e só em voo; de dorso, desvira antes de puxar */
       if(P.airT>2&&P.airT<2.02) G.action('gear'); if(f%400===399) G.action('fire'); if(f%700===650) G.action('flare'); if(f%500===450) G.action('target'); if(f%800===1) G.action('weapon'); K.fire=(f%300>280); } };
   G.startMission(1);
   const live=[]; let f=0;
