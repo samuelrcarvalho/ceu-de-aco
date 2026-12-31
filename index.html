@@ -207,7 +207,7 @@ function Hraw(x0,z0){
   h+=(-200-h)*sstep(25000,27500,Math.max(Math.abs(x0),Math.abs(z0)));           // borda do mundo
   return h;
 }
-let HF=null;
+let HF=null, GCOL=null, GSH=null;   // alturas, cor e sombra do relevo em cada ponto da grade do terreno
 function H(x,z){
   // altura lida da mesma grade da malha: o que se vê é exatamente onde se bate
   if(!HF) return Hraw(x,z);
@@ -218,10 +218,12 @@ function H(x,z){
 const ground=(x,z)=>Math.max(0,H(x,z));
 const slopeAt=(x,z)=>Math.hypot(H(x+60,z)-H(x-60,z),H(x,z+60)-H(x,z-60))/120;
 function forestAt(x,z,h,sl){
-  // densidade de mata (0..1): fundos de vale e trechos do planalto, nunca em paredão, água ou cume
-  const f=sstep(.4,.6,fbm(x/900+3,z/900+70)/.875)+.55*(1-sstep(40,260,h));
-  const clear=sstep(700,1100,Math.hypot(x,z-12500))*sstep(650,1000,Math.hypot(x+3000,z+9000));   // sem mata em cima da base e do complexo inimigo
-  return clamp(f,0,1)*(1-sstep(.34,.52,sl))*(1-sstep(1250,1500,h))*sstep(5,16,h)*clear;
+  // densidade de mata (0..1): encostas até 32°-40° (acima disso o chão desenhado já é rocha), fundos de vale e trechos do planalto; nunca em paredão, água ou cume
+  const f=sstep(.4,.6,fbm(x/900+3,z/900+70)/.875)+.55*(1-sstep(40,260,h))+.85*sstep(.1,.26,sl);
+  const clear=sstep(700,1100,Math.hypot(x,z-12500))*sstep(650,1000,Math.hypot(x+3000,z+9000))   // sem mata em cima da base e do complexo inimigo
+    *(1-(1-sstep(80,150,Math.abs(x)))*(1-sstep(2300,2800,Math.abs(z-12500))))                     // faixa de aproximação e de saída da pista
+    *sstep(70,130,Math.hypot(x+2100,z+9500))*sstep(70,130,Math.hypot(x+3900,z+8100));             // clareira em volta das duas baterias antiaéreas
+  return clamp(f,0,1)*(1-sstep(.62,.84,sl))*(1-sstep(1250,1500,h))*sstep(5,16,h)*clear;
 }
 function groundTexture(){
   // grão do solo e da rocha: manchas, pedrisco, moitas e fissuras; repete sem emenda
@@ -318,6 +320,7 @@ let seaMat=null;
     for(let j=0;j<TILE;j+=st) for(let i=0;i<TILE;i+=st) ix.push(at(i,j),at(i,j+st),at(i+st,j),at(i,j+st),at(i+st,j+st),at(i+st,j));
     for(let k=0;k<4*TILE;k+=st){ const k2=(k+st)%(4*TILE), a=rim(k), b=rim(k2), A=T1*T1+k, B=T1*T1+k2; ix.push(a,b,A,b,B,A); }
     return new THREE.BufferAttribute(new Uint16Array(ix),1); });
+  GCOL=new Float32Array(M1*M1*3); GSH=new Float32Array(M1*M1);   // cor e sombra de cada ponto da grade, para a vegetação pintar as plantas com a cor do chão
   for(let tj=0;tj<GN/TILE;tj++) for(let ti=0;ti<GN/TILE;ti++){
     const n=T1*T1+4*TILE, pos=new Float32Array(n*3), nor=new Float32Array(n*3), col=new Float32Array(n*3), uv=new Float32Array(n*2), shade=new Float32Array(n);
     const ox=(ti+.5)*TILE*SEG-TS/2, oz=(tj+.5)*TILE*SEG-TS/2;                    // centro do bloco: os pontos são relativos a ele (o LOD mede a distância até lá)
@@ -330,6 +333,7 @@ let seaMat=null;
       const nx=hf[j*M1+Math.max(0,i-1)]-hf[j*M1+Math.min(GN,i+1)], nz=hf[Math.max(0,j-1)*M1+i]-hf[Math.min(GN,j+1)*M1+i], l=1/Math.hypot(nx,2*SEG,nz);
       nor[q*3]=nx*l; nor[q*3+1]=2*SEG*l; nor[q*3+2]=nz*l;
       const c=tint(x,z,h); col[q*3]=c[0]; col[q*3+1]=c[1]; col[q*3+2]=c[2]; shade[q]=h<-60?1:shadeAt(x,z,h);
+      { const gk=j*M1+i; GCOL[gk*3]=c[0]; GCOL[gk*3+1]=c[1]; GCOL[gk*3+2]=c[2]; GSH[gk]=shade[q]; }
     }
     const at={position:new THREE.BufferAttribute(pos,3),normal:new THREE.BufferAttribute(nor,3),color:new THREE.BufferAttribute(col,3),uv:new THREE.BufferAttribute(uv,2),shade:new THREE.BufferAttribute(shade,1)};
     const lod=new THREE.LOD(); lod.position.set(ox,0,oz); let bs=null;
@@ -442,63 +446,268 @@ function findSpot(x,z,test){
 const landNear=(x,z)=>findSpot(x,z,h=>h>25&&h<260&&true);
 const seaNear=(x,z)=>findSpot(x,z,h=>h<-70);
 
+/* ---------- vegetação procedural ----------
+   Três camadas, todas instanciadas e geradas por função determinística da posição (hsh/fbm), em volta da CÂMERA:
+   1) ÁRVORES: são as únicas em que se bate. treeAt() diz se existe árvore num quadradinho da grade e como ela é; o desenho e a colisão (treeHit) usam a mesma função.
+      De perto é malha; de longe, um cartão com a foto da própria árvore (impostor).
+   2) SUB-BOSQUE: arbustos, zimbros, juncos e mudas de árvore, baixos e sem colisão.
+   3) CAPIM: touceiras só em volta da câmera e só com ela perto do chão. */
+const TREE_ST=20,          // m: lado da grade de árvores (no máximo uma por quadradinho). Muda a colisão; tem de dividir 300 e ser maior que o raio da maior copa + 3
+      VEG_NEAR=550,        // m: até aqui a árvore é malha; depois vira impostor (a troca é espalhada em ±15%)
+      VEG_FAR=7000,        // m: alcance dos impostores
+      VEG_THIN=.42,        // fração das árvores que sobra no fim do alcance (as que ficam engordam, para a mata não rarear)
+      VEG_BUSH=900,        // m: alcance do sub-bosque
+      VEG_GRASS=230,       // m: alcance do capim
+      VEG_GRASS_N=24,      // touceiras por lado em cada quadrado de 60 m (24 = uma a cada 2,5 m)
+      VEG_MS=1.2;          // ms por quadro para gerar quadrados novos longe da câmera
+function Htri(x,z){
+  // altura dos triângulos que a placa desenha (H() é bilinear e difere alguns metros nas encostas): planta baixa precisa encostar no chão desenhado
+  const fx=clamp((x+TS/2)/SEG,0,GN-.001), fz=clamp((z+TS/2)/SEG,0,GN-.001), i=fx|0,j=fz|0,u=fx-i,v=fz-j,k=j*(GN+1)+i, a=HF[k],b=HF[k+GN+1],c=HF[k+GN+2],d=HF[k+1];
+  return u+v<1?a+u*(d-a)+v*(b-a):c+(1-u)*(b-c)+(1-v)*(d-c);
+}
+function triSlope(x,z){   // inclinação (tangente) do triângulo desenhado no ponto; slopeAt() é média de 120 m e não vê a beira de um paredão
+  const fx=clamp((x+TS/2)/SEG,0,GN-.001), fz=clamp((z+TS/2)/SEG,0,GN-.001), i=fx|0,j=fz|0,k=j*(GN+1)+i, a=HF[k],b=HF[k+GN+1],c=HF[k+GN+2],d=HF[k+1];
+  return (fx-i+fz-j<1?Math.hypot(d-a,b-a):Math.hypot(c-b,c-d))/SEG;
+}
+function groundCol(x,z,o){   // cor do terreno no ponto, já com a sombra do relevo (o[3] = só a sombra)
+  const fx=clamp((x+TS/2)/SEG,0,GN-.001), fz=clamp((z+TS/2)/SEG,0,GN-.001), i=fx|0,j=fz|0,u=fx-i,v=fz-j,k=j*(GN+1)+i, w0=(1-u)*(1-v),w1=u*(1-v),w2=(1-u)*v,w3=u*v, k2=k+GN+1;
+  const s=o[3]=GSH[k]*w0+GSH[k+1]*w1+GSH[k2]*w2+GSH[k2+1]*w3;
+  for(let c=0;c<3;c++) o[c]=(GCOL[k*3+c]*w0+GCOL[k*3+3+c]*w1+GCOL[k2*3+c]*w2+GCOL[k2*3+3+c]*w3)*s;
+  return o;
+}
+const nearWater=(x,z,r)=>Math.min(H(x+r,z),H(x-r,z),H(x,z+r),H(x,z-r))<1;
+const vegBase=(x,z)=>{ z-=12500; return (Math.abs(x)<75&&Math.abs(z)<830)||(x>0&&x<260&&Math.abs(z)<220); };   // pista, pátio, hangares e torre: nada cresce
+// frio (0 = vale quente, 1 = alto e frio): altitude, face da encosta (a que dá as costas para o sol é mais fria) e manchas largas de ruído
+const coldAt=(x,z,h,dx,dz)=>h/1050+(dx*SUN.x+dz*SUN.z)/120*.55+(fbm(x/1400+17,z/1400+51)/.875-.5)*.7;
+// espécies: 0 e 1 abetos, 2 pinheiro de copa chata, 3 e 4 copa larga, 5 álamo, 6 salgueiro
+function treeKind(x,z,h,dx,dz,r,q){
+  if(h<45&&nearWater(x,z,130)&&r<.8) return r<.55?6:5;                          // margem
+  const cold=coldAt(x,z,h,dx,dz)+(r-.5)*.16, dry=fbm(x/750+61,z/750+29)/.875+(q-.5)*.16;
+  if(cold>.62) return dry>.62?2:(q<.5?0:1);
+  if(cold>.42) return dry>.54?2:dry<.4?5:(r<.5?(q<.5?0:1):3);
+  return dry>.62?2:dry<.36?5:(q<.5?3:4);
+}
+// ÁRVORE da grade em (gx,gz), ou null. Só depende da posição: é daqui que saem o desenho e a colisão. Com p, desiste cedo se ela estiver longe demais de p para encostar.
+const _tr={x:0,y:0,z:0,s:0,w:0,sp:0,r3:0,q:0,t:0};
+function treeAt(gx,gz,p){
+  const r1=hsh(gx,gz), r2=hsh(gx+911,gz-577), x=(gx+r1)*TREE_ST, z=(gz+r2)*TREE_ST, s=16+r1*20, w=s*(.6+r2*.5);
+  if(p&&Math.hypot(p.x-x,p.z-z)>.4*w+3) return null;
+  const h=H(x,z); if(h<5) return null;
+  const dx=H(x+60,z)-H(x-60,z), dz=H(x,z+60)-H(x,z-60), r3=hsh(gx-313,gz+1291); if(r3>=forestAt(x,z,h,Math.hypot(dx,dz)/120)) return null;
+  const y=Htri(x,z); if(y<2||triSlope(x,z)>.9||vegBase(x,z)) return null;             // nem na água, nem em paredão (42°), nem na pista
+  const q=hsh(gx+57,gz+4049), t=hsh(gx-2203,gz+83);
+  _tr.x=x; _tr.y=y-1; _tr.z=z; _tr.s=s; _tr.w=w; _tr.r3=r3; _tr.q=q; _tr.t=t; _tr.sp=treeKind(x,z,h,dx,dz,q,t); return _tr;
+}
 const TREES=(()=>{
-  const CH=600,R=4,PER=18,N=2*R+1,total=N*N*PER*PER;
-  // ÁRVORE: três andares de galhos (cones de borda irregular) + tronco. Cada andar é escuro por dentro, sob o andar de cima, e claro na ponta
-  // dos galhos; uma textura de folhagem dá o salpicado de folhas e sombras. A cor de cada árvore ainda varia de uma para outra.
-  const P3=[], N3=[], U3=[], C3=[];
-  const part=(g,y,rot,c0,c1,jit,uvs)=>{ const hh=g.parameters.height/2; g=g.toNonIndexed(); const p=g.attributes.position, n=g.attributes.normal, u=g.attributes.uv, cs=Math.cos(rot), sn=Math.sin(rot);
-    for(let i=0;i<p.count;i++){ let x=p.getX(i), yy=p.getY(i), z=p.getZ(i); const t=(yy+hh)/(2*hh);                     // t: 0 = borda de baixo, 1 = topo
-      if(jit){ const k=.8+.42*hsh(Math.round(Math.atan2(z,x)*40)+7,Math.round(y*100)); x*=k; z*=k; yy-=(1-t)*(k-.8)*.12; }
-      P3.push(x*cs-z*sn,yy+y,x*sn+z*cs); N3.push(n.getX(i)*cs-n.getZ(i)*sn,n.getY(i),n.getX(i)*sn+n.getZ(i)*cs); U3.push(u.getX(i)*uvs[0],u.getY(i)*uvs[1]);
-      const c=c0.map((v,j)=>v+(c1[j]-v)*t); C3.push(c[0],c[1],c[2]); } };
-  const TIP=[1.2,1.2,1.05], IN=[.42,.5,.46];
-  part(new THREE.ConeGeometry(.37,.5,7,1,true),.44,0,TIP,IN,true,[3,1.4]);
-  part(new THREE.ConeGeometry(.29,.46,7,1,true),.68,.5,TIP,IN,true,[3,1.4]);
-  part(new THREE.ConeGeometry(.2,.44,6,1,true),.93,1.1,TIP,[1.05,1.1,.95],true,[2,1.2]);
-  part(new THREE.CylinderGeometry(.04,.065,.3,5,1,true),.15,0,[1.5,.85,.62],[1.3,.75,.55],false,[.3,.3]);
-  const geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(P3),3)); geo.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(N3),3));
-  geo.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(U3),2)); geo.setAttribute('color',new THREE.BufferAttribute(new Float32Array(C3),3));
-  const lc=document.createElement('canvas'); lc.width=lc.height=128; const lx2=lc.getContext('2d'); let ls=5; const lr=()=>{ls=(ls*16807)%2147483647;return ls/2147483647;};
-  lx2.fillStyle='#b9b9b9'; lx2.fillRect(0,0,128,128);
-  for(let i=0;i<900;i++){ const X=lr()*128, Y=lr()*128, L=3+lr()*7, v=lr(); lx2.strokeStyle=v<.45?'rgba(20,30,20,'+(.25+lr()*.35)+')':'rgba(255,255,235,'+(.2+lr()*.35)+')'; lx2.lineWidth=1+lr()*1.6;
-    lx2.beginPath(); lx2.moveTo(X,Y); lx2.lineTo(X+(lr()-.5)*5,Y-L); lx2.stroke(); if(X<8||X>120||Y<12){ lx2.beginPath(); lx2.moveTo((X+64)%128,(Y+64)%128); lx2.lineTo((X+64)%128+(lr()-.5)*5,(Y+64)%128-L); lx2.stroke(); } }
-  const ltex=new THREE.CanvasTexture(lc); ltex.wrapS=ltex.wrapT=THREE.RepeatWrapping;
-  const mesh=new THREE.InstancedMesh(geo,new THREE.MeshLambertMaterial({color:0xffffff,side:THREE.DoubleSide,vertexColors:true,map:ltex}),total); mesh.frustumCulled=false; mesh.setColorAt(0,new THREE.Color(.15,.3,.12)); scene.add(mesh);   // cor por árvore ativa desde o início
-  const slots=new Array(N*N).fill(null).map(()=>({cx:1e9,cz:1e9})), m=new THREE.Matrix4(), q=new THREE.Quaternion(), pv=new THREE.Vector3(), sv=new THREE.Vector3(), cl=new THREE.Color();
-  const ZERO_M=new THREE.Matrix4().makeScale(0,0,0); let lx=1e9,lz=1e9;
-  function fill(si,cx,cz){
-    for(let j=0;j<PER;j++) for(let i=0;i<PER;i++){
-      const id=si*PER*PER+j*PER+i, gx=cx*PER+i, gz=cz*PER+j, r1=hsh(gx,gz), r2=hsh(gx+911,gz-577), r3=hsh(gx-313,gz+1291);
-      const x=(cx+(i+r1)/PER)*CH, z=(cz+(j+r2)/PER)*CH, h=H(x,z);
-      if(h<5||r3>forestAt(x,z,h,slopeAt(x,z))){ mesh.setMatrixAt(id,ZERO_M); continue; }
-      const s=16+r1*20, w=s*(.7+r2*.75);                         // umas altas e finas, outras baixas e largas
-      pv.set(x,h-1,z); q.setFromAxisAngle(AY,r3*6.28); sv.set(w,s,w); mesh.setMatrixAt(id,m.compose(pv,q,sv));
-      const dry=r3>.82?1:0;                                        // algumas árvores mais secas, amareladas
-      cl.setRGB(.14+r2*.1+dry*.13,.26+r1*.15+dry*.04,.115+r3*.07-dry*.03); mesh.setColorAt(id,cl);
-    }
+  /* textura única, 2x2: ramo de folhas, galho de conífera, lâminas de capim e (sem transparência) casca | folhagem fechada */
+  const S=512,T=256, lc=document.createElement('canvas'); lc.width=lc.height=S; const x2=lc.getContext('2d'); let ls=5; const lr=()=>{ls=(ls*16807)%2147483647;return ls/2147483647;};
+  const gray=(v,w)=>'rgb('+(v*255|0)+','+(v*255|0)+','+(v*(w||.92)*255|0)+')';
+  const leaf=(X,Y,L,W,a,v)=>{ x2.save(); x2.translate(X,Y); x2.rotate(a); x2.fillStyle=gray(v); x2.beginPath(); x2.ellipse(0,0,L,W,0,0,7); x2.fill(); x2.restore(); };
+  const tw=[]; for(let i=0;i<15;i++){ const a=i*2.4+lr(), d=26+lr()*66; tw.push([T/2+Math.cos(a)*d,T/2+Math.sin(a)*d,16+lr()*17]); } tw.push([T/2,T/2,40]);   // ramo: vários raminhos soltos, com vãos entre eles
+  for(let i=0;i<1150;i++){ const q=tw[i%tw.length], a=lr()*6.28, d=Math.sqrt(lr())*q[2]*1.25, k=i/1150; leaf(clamp(q[0]+Math.cos(a)*d,9,T-9),clamp(q[1]+Math.sin(a)*d,9,T-9),4.5+lr()*4,2.2+lr()*1.8,lr()*6.28,.36+k*.38+lr()*.26); }
+  x2.lineCap='round';                                                             // galho: nasce embaixo (tronco) e abre para cima
+  x2.strokeStyle=gray(.4,.7); x2.lineWidth=5; x2.beginPath(); x2.moveTo(T*1.5,T-4); x2.lineTo(T*1.5,16); x2.stroke();
+  for(let i=0;i<46;i++){ const t=i/46, y=T-8-t*(T-26), L=(1-t*.78)*112*(t<.12?.5+t*4:1), sd=i%2?1:-1, a=.5+.25*lr(), ex=T*1.5+sd*L*Math.cos(a), ey=y-L*Math.sin(a);
+    for(let k=0;k<26;k++){ const u=k/26, X=T*1.5+(ex-T*1.5)*u, Y=y+(ey-y)*u, n=(9+lr()*7)*(1.1-u*.5); x2.strokeStyle=gray(.42+.34*u+lr()*.22); x2.lineWidth=2.4; for(const s of [-1,1]){ const b=Math.atan2(ey-y,ex-T*1.5)+s*.75; x2.beginPath(); x2.moveTo(X,Y); x2.lineTo(clamp(X+Math.cos(b)*n,T+3,S-3),Math.max(3,Y+Math.sin(b)*n)); x2.stroke(); } } }
+  for(let i=0;i<74;i++){ const X=18+lr()*(T-36), L=(.4+.58*lr())*(T-12)*(1-.35*Math.abs(X/T-.5)*2), W=3.5+lr()*4, b=(X/T-.5)*70+(lr()-.5)*50, v=.55+lr()*.4, tx=clamp(X+b,4,T-4);
+    const g=x2.createLinearGradient(0,S,0,S-L); g.addColorStop(0,gray(v*.55)); g.addColorStop(1,gray(v)); x2.fillStyle=g; x2.beginPath(); x2.moveTo(X-W,S); x2.quadraticCurveTo(X-W*.6+b*.1,S-L*.6,tx,S-L); x2.quadraticCurveTo(X+W*.8+b*.2,S-L*.55,X+W,S); x2.fill(); }
+  x2.fillStyle=gray(.62,.9); x2.fillRect(T,T,T/2,T); x2.fillStyle=gray(.5); x2.fillRect(T*1.5,T,T/2,T);
+  for(let i=0;i<260;i++){ x2.strokeStyle=gray(.35+lr()*.5,.9); x2.lineWidth=1+lr()*3; const X=T+4+lr()*(T/2-8), Y=T+lr()*T; x2.beginPath(); x2.moveTo(X,Y); x2.lineTo(X+(lr()-.5)*5,Math.min(S,Y+14+lr()*40)); x2.stroke(); }
+  for(let i=0;i<700;i++) leaf(T*1.5+10+lr()*(T/2-20),T+8+lr()*(T-16),6+lr()*5,3+lr()*3,lr()*6.28,.28+lr()*.5);
+  const px=x2.getImageData(0,0,S,S).data, td=new Uint8Array(S*S*4);                // fundo transparente com cor de folha (e não preto), para a borda não escurecer de longe
+  for(let i=0;i<S*S*4;i+=4){ const o=px[i+3]>0; td[i]=o?px[i]:165; td[i+1]=o?px[i+1]:165; td[i+2]=o?px[i+2]:150; td[i+3]=px[i+3]; }
+  const tex=new THREE.DataTexture(td,S,S,THREE.RGBAFormat); tex.magFilter=THREE.LinearFilter; tex.minFilter=THREE.LinearMipmapLinearFilter; tex.generateMipmaps=true; tex.anisotropy=4; tex.needsUpdate=true;
+
+  /* formas: cada planta cabe em altura 1,15 e raio ~0,42 (o mesmo volume que a colisão usa) e é montada por regras a partir de uma semente */
+  let B=null, gs=1; const gr=()=>{gs=(gs*16807)%2147483647;return gs/2147483647;}, v3=(x,y,z)=>new V3(x,y,z);
+  const LEAF=[0,0,1,1], TWIG=[1,0,1,1], BLADE=[0,1,1,1], BARK=[1,1,.5,1], FULL=[1.5,1,.5,1];
+  const vert=(p,n,t,a,b,c,tint)=>{ B.p.push(p.x,p.y,p.z); B.n.push(n.x,n.y,n.z); B.u.push((t[0]+.01+a*(t[2]-.02))/2,(t[1]+.99-b*(t[3]-.02))/2); B.c.push(c[0],c[1],c[2]); B.t.push(tint); return B.p.length/3-1; };
+  const g3=v=>[v,v,v], outN=(p,o)=>{ const n=p.clone().sub(o); n.y+=.12; return n.normalize(); };
+  function card(o,ax,ay,t,ctr,c0,c1){   // cartão com base em o, meia-largura ax e altura ay; a normal sai do centro da copa, para a luz arredondar o conjunto
+    const a=o.clone().sub(ax), b=o.clone().add(ax), c=b.clone().add(ay), d=a.clone().add(ay), i=vert(a,outN(a,ctr),t,0,0,g3(c0),1);
+    vert(b,outN(b,ctr),t,1,0,g3(c0),1); vert(c,outN(c,ctr),t,1,1,g3(c1),1); vert(d,outN(d,ctr),t,0,1,g3(c1),1); B.i.push(i,i+1,i+2,i,i+2,i+3);
   }
-  return ()=>{
-    const pcx=Math.floor(P.pos.x/CH), pcz=Math.floor(P.pos.z/CH); if(pcx===lx&&pcz===lz) return; lx=pcx; lz=pcz;
-    for(let b2=-R;b2<=R;b2++) for(let a2=-R;a2<=R;a2++){
-      const cx=pcx+a2, cz=pcz+b2, si=((cx%N)+N)%N+N*(((cz%N)+N)%N), sl=slots[si];
-      if(sl.cx!==cx||sl.cz!==cz){ sl.cx=cx; sl.cz=cz; fill(si,cx,cz); }
+  function tube(a,b,ra,rb,c){ const n=5, d=b.clone().sub(a).normalize(), s=Math.abs(d.y)>.9?v3(1,0,0):v3(0,1,0), e=s.clone().cross(d).normalize(), f=d.clone().cross(e), i0=B.p.length/3;
+    for(let i=0;i<=n;i++){ const q=i/n*6.2832, m=e.clone().multiplyScalar(Math.cos(q)).addScaledVector(f,Math.sin(q)); vert(a.clone().addScaledVector(m,ra),m,BARK,i/n,0,c,0); vert(b.clone().addScaledVector(m,rb),m,BARK,i/n,1,c,0); }
+    for(let i=0;i<n;i++){ const k=i0+i*2; B.i.push(k,k+2,k+1,k+1,k+2,k+3); } }
+  function core(o,rx,ry,v,ctr){ const g=new THREE.IcosahedronGeometry(1,0), p=g.attributes.position; for(let i=0;i<p.count;i+=3){ const q=[]; for(let k=0;k<3;k++){ const w=v3(p.getX(i+k),p.getY(i+k),p.getZ(i+k)); w.multiplyScalar(.85+.3*hsh(Math.round(w.x*9)+31,Math.round(w.y*9+w.z*31))); w.set(w.x*rx+o.x,w.y*ry+o.y,w.z*rx+o.z); q.push(vert(w,outN(w,ctr),FULL,k===1?1:0,k===2?1:0,g3(v*(.75+.45*clamp((w.y-o.y)/ry*.5+.5,0,1))),1)); } B.i.push(...q); } }
+  function blob(o,rx,ry,n,size,ctr){   // tufo de folhas: miolo escuro + cartões na superfície, claros em cima e escuros embaixo
+    core(o,rx*.8,ry*.8,.62,ctr);
+    for(let i=0;i<n;i++){ const y=1-2*(i+.5)/n, r=Math.sqrt(1-y*y), a=i*2.39996+gr()*.6, d=v3(Math.cos(a)*r,y,Math.sin(a)*r), p=v3(o.x+d.x*rx*.86,o.y+d.y*ry*.86,o.z+d.z*rx*.86);
+      const f=d.clone().add(v3(gr()-.5,gr()-.5,gr()-.5).multiplyScalar(1.1)).normalize(), ax=v3(gr()-.5,gr()-.5,gr()-.5).cross(f).normalize(), ay=f.clone().cross(ax), z=size*(.8+gr()*.5), lum=.72+.5*clamp(y*.5+.5,0,1);
+      card(p.addScaledVector(ay,-z),ax.multiplyScalar(z),ay.multiplyScalar(2*z),LEAF,ctr,lum*.92,lum*1.06); } }
+  const build=(seed,fn)=>{ B={p:[],n:[],u:[],c:[],t:[],i:[]}; gs=seed; for(let i=0;i<5;i++) gr(); fn(); const b=B; B=null; return b; };
+  const WOOD_C=[.62,.48,.36], PALE=[1.15,1.1,1];
+  function spruce(tiers,fat){ tube(v3(0,-.14,0),v3(0,.9,0),.026,.008,WOOD_C);
+    const ctr=v3(0,.4,0), n=7, i0=B.p.length/3, cy=.17, top=1.08;                  // miolo: cone escuro
+    for(let i=0;i<=n;i++){ const a=i/n*6.2832, d=v3(Math.cos(a),.35,Math.sin(a)).normalize(); vert(v3(d.x*fat*.62,cy,d.z*fat*.62),d,FULL,i%2,0,g3(.5),1); vert(v3(0,top,0),d,FULL,i%2,1,g3(.8),1); }
+    for(let i=0;i<n;i++) B.i.push(i0+i*2,i0+i*2+2,i0+i*2+1);
+    for(let t=0;t<tiers;t++){ const f=t/(tiers-1), y=.2+.84*f, R=fat*Math.pow(1-f,.8)*(.9+gr()*.22)+.035, k=Math.round(8-4*f), a0=gr()*6.28;
+      for(let i=0;i<k;i++){ const a=a0+i/k*6.2832+(gr()-.5)*.35, L=R*(.85+gr()*.3), dr=.62-.3*f+gr()*.15, o=v3(0,y+L*dr*.45,0), out=v3(Math.cos(a)*L,-L*dr,Math.sin(a)*L), side=v3(-Math.sin(a),0,Math.cos(a)).multiplyScalar(L*Math.sin(Math.PI/k)*1.45);
+        card(o,side,out,TWIG,ctr,.6,1.12); } }
+    for(const a of [0,1.57]) card(v3(0,.96,0),v3(Math.cos(a)*.05,0,Math.sin(a)*.05),v3(0,.19,0),TWIG,ctr,.9,1.1); }
+  function pine(){ tube(v3(0,-.14,0),v3(.03,.5,.01),.034,.024,[.66,.48,.37]); tube(v3(.03,.5,.01),v3(0,.95,0),.024,.01,[.72,.5,.37]); const ctr=v3(0,.72,0);
+    for(let i=0;i<5;i++){ const a=i*2.5+gr(), r=.17+gr()*.09, y=.7+i*.06+gr()*.05, o=v3(Math.cos(a)*r,y,Math.sin(a)*r); tube(v3(.02,y-.16,0),o,.011,.005,[.66,.48,.37]); blob(o,.18,.075,14,.07,ctr); }
+    blob(v3(0,1.03,0),.18,.08,16,.07,ctr); }
+  function oak(n,wide){ tube(v3(0,-.14,0),v3(.01,.42,0),.036,.024,WOOD_C); const ctr=v3(0,.55,0);
+    for(let i=0;i<n;i++){ const a=i/n*6.2832+gr()*.6, r=wide*(.9+gr()*.25), o=v3(Math.cos(a)*r,.5+gr()*.2,Math.sin(a)*r); tube(v3(0,.3,0),o,.02,.008,WOOD_C); blob(o,.18,.17,19,.085,ctr); }
+    blob(v3(.02,.86,-.02),.21,.2,26,.085,ctr); blob(v3(-.03,.66,.03),.24,.2,10,.09,ctr); }
+  function poplar(){ tube(v3(0,-.14,0),v3(0,.95,0),.024,.008,PALE); const ctr=v3(0,.6,0);
+    for(let i=0;i<6;i++){ const f=i/5, r=.17*Math.sin(.75+f*1.95)+.02; blob(v3((gr()-.5)*.09,.27+f*.73,(gr()-.5)*.09),r,.12,14,.065,ctr); } }
+  function willow(){ tube(v3(0,-.14,0),v3(.02,.45,0),.05,.03,WOOD_C); const ctr=v3(0,.5,0); blob(v3(0,.8,0),.26,.2,14,.1,ctr);
+    for(let k=0;k<3;k++) for(let i=0;i<11;i++){ const a=i/11*6.2832+k*.3+gr()*.3, r=.14+k*.11, y=.96-k*.1, L=(.5+gr()*.22)*(.72+k*.14), o=v3(Math.cos(a)*r,y,Math.sin(a)*r);   // ramos pendentes
+      card(o,v3(-Math.sin(a),0,Math.cos(a)).multiplyScalar(.1),v3(Math.cos(a)*.1,-L,Math.sin(a)*.1),TWIG,ctr,1.1,.72); } }
+  function bush(){ const ctr=v3(0,.1,0); core(v3(0,.36,0),.34,.4,.6,ctr); for(let i=0;i<13;i++){ const a=i*2.4+gr()*.5, y=.2+.65*((i*5%13)/13), r=.36*Math.sqrt(1-Math.pow(y-.35,2)*2.2), o=v3(Math.cos(a)*r,y,Math.sin(a)*r), z=.21+gr()*.08, t=a+1.57+(gr()-.5)*1.4;
+      card(o.addScaledVector(AY,-z),v3(Math.cos(t)*z,(gr()-.5)*.1,Math.sin(t)*z),v3(Math.cos(a)*-.09,2*z,Math.sin(a)*-.09),LEAF,ctr,.62+y*.3,.8+y*.4); } }
+  function juniper(){ const ctr=v3(0,-.1,0); for(let i=0;i<14;i++){ const a=i*2.4+gr()*.4, up2=.45+.55*(i/14), out=.52*(1.15-up2*.8), t=a+1.57; card(v3(0,-.04,0),v3(Math.cos(t)*.24,0,Math.sin(t)*.24),v3(Math.cos(a)*out,up2,Math.sin(a)*out),TWIG,ctr,.5,1.1); } }
+  function blades(n,w,sp){ const ctr=v3(0,-1.2,0); for(let i=0;i<n;i++){ const a=i/n*3.1416+gr()*.4, o=v3((gr()-.5)*sp,-.05,(gr()-.5)*sp); card(o,v3(Math.cos(a)*w,0,Math.sin(a)*w),v3((gr()-.5)*.25,1.05,(gr()-.5)*.25),BLADE,ctr,.62,1.15); } }
+  const TREE_G=[build(11,()=>spruce(9,.37)),build(29,()=>spruce(11,.28)),build(37,pine),build(53,()=>oak(5,.2)),build(71,()=>oak(4,.17)),build(83,poplar),build(97,willow)];
+  const BUSH_G=[build(101,bush),build(113,juniper),build(127,()=>blades(5,.42,.7)),build(139,()=>spruce(5,.4)),build(149,()=>{ tube(v3(0,-.1,0),v3(0,.5,0),.025,.01,WOOD_C); blob(v3(0,.68,0),.3,.4,14,.15,v3(0,.5,0)); })];   // arbusto, zimbro, junco, muda de abeto, muda de folhosa
+  const GRASS_G=[build(151,()=>blades(3,.55,.25))];
+
+  /* material: luz comum (Lambert); cada planta traz iP = x,y,z,altura · iS = largura,giro,inclinação,sorteio · iC = cor,espécie */
+  const HEAD='#include <common>\nattribute vec4 iP,iS,iC; attribute float aT; uniform vec3 vegCam;\n', gl2=renderer.capabilities.isWebGL2, gf=v=>v.toFixed(1);
+  const THIN='mix(1.0,'+VEG_THIN.toFixed(3)+',smoothstep(1500.0,'+gf(VEG_FAR*.85)+',dC))', thinK=d=>1-(1-VEG_THIN)*sstep(1500,VEG_FAR*.85,d);   // a mesma conta no shader e em pack
+  const SW='('+gf(VEG_NEAR)+'*(0.85+0.3*iS.w))';                                    // distância da troca malha → impostor, sorteada por árvore
+  function vegMat(key,map,vs,cut){
+    const m=new THREE.MeshLambertMaterial({color:0xffffff,map,vertexColors:true,side:THREE.DoubleSide,alphaTest:cut});
+    m.onBeforeCompile=sh=>{ sh.uniforms.vegCam={value:camera.position};   // o Lambert do three não recebe cameraPosition
+      sh.vertexShader=vs(sh.vertexShader.replace('#include <common>',HEAD));
+      sh.fragmentShader=sh.fragmentShader.replace(/gl_FrontFacing/g,'true');       // as duas faces do cartão usam a mesma normal
+      if(map!==tex) sh.fragmentShader=sh.fragmentShader.replace('#include <map_fragment>','vec4 ft=texture2D(map,vUv); diffuseColor*=vec4(ft.rgb/max(ft.a,0.02),ft.a);');   // o fundo da foto é preto transparente: dividir pela transparência tira a borda escura
+      if(gl2) sh.fragmentShader=sh.fragmentShader.replace('#include <alphatest_fragment>','{ vec2 tx=fwidth(vUv)*'+gf(map===tex?S:1024)+'; diffuseColor.a*=1.0+0.28*max(0.0,log2(max(tx.x,tx.y))); }\n#include <alphatest_fragment>'); };   // de longe a média da transparência cai: compensa para a copa não rarear
+    m.customProgramCacheKey=()=>'veg'+key; return m;
+  }
+  const meshVS=k=>s=>s.replace('#include <color_vertex>','vColor=color*mix(vec3(1.0),iC.rgb,aT);')
+    .replace('#include <beginnormal_vertex>','float cR=cos(iS.y),sR=sin(iS.y); vec3 objectNormal=vec3(normal.x*cR-normal.z*sR,normal.y,normal.x*sR+normal.z*cR);')
+    .replace('#include <begin_vertex>','float dC=distance(iP.xyz,vegCam), kV='+k+'; vec3 transformed=vec3(position.x*cR-position.z*sR,position.y,position.x*sR+position.z*cR)*vec3(iS.x,iP.w,iS.x); transformed.xz+=vec2(cos(iS.y*3.7),sin(iS.y*3.7))*(iS.z*position.y*iP.w); transformed=transformed*kV+iP.xyz;');
+  const fade=r=>'(1.0-smoothstep('+gf(r*.72)+','+gf(r)+',dC*(0.9+0.1*iS.w)))';       // some encolhendo, sem aparecer de repente
+  function inst(g,mat,cap){   // geometria instanciada com capacidade fixa; pack() escreve em arr e diz quantas valem
+    const G=new THREE.InstancedBufferGeometry(); G.setAttribute('position',new THREE.Float32BufferAttribute(g.p,3)); G.setAttribute('normal',new THREE.Float32BufferAttribute(g.n,3)); G.setAttribute('uv',new THREE.Float32BufferAttribute(g.u,2));
+    G.setAttribute('color',new THREE.Float32BufferAttribute(g.c,3)); G.setAttribute('aT',new THREE.Float32BufferAttribute(g.t,1)); G.setIndex(g.i);
+    const arr=new Float32Array(cap*12), ib=new THREE.InstancedInterleavedBuffer(arr,12,1); ib.setUsage(THREE.DynamicDrawUsage);
+    G.setAttribute('iP',new THREE.InterleavedBufferAttribute(ib,4,0)); G.setAttribute('iS',new THREE.InterleavedBufferAttribute(ib,4,4)); G.setAttribute('iC',new THREE.InterleavedBufferAttribute(ib,4,8));
+    const mesh=new THREE.Mesh(G,mat); mesh.frustumCulled=false; mesh.visible=false; scene.add(mesh);
+    return {n:0,reset(){ this.n=0; },add(a){ const c=Math.min(a.length,(cap*12-this.n)); if(c>0){ arr.set(c<a.length?a.subarray(0,c):a,this.n); this.n+=c; } },
+      done(){ const n=this.n/12; mesh.visible=n>0; G.instanceCount=n; if(n){ ib.updateRange.offset=0; ib.updateRange.count=this.n; ib.needsUpdate=true; } }};
+  }
+
+  /* impostores: fotografa cada espécie de 4 elevações (5°, 28°, 50°, 75°), sem luz; a luz é aplicada na hora de desenhar */
+  const IR=.74, IC_Y=.575, EL=[5,28,50,75], rt=new THREE.WebGLRenderTarget(1024,512,{generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter});
+  { const bs=new THREE.Scene(), cam=new THREE.OrthographicCamera(-IR,IR,IR,-IR,.1,10), oc=renderer.getClearColor(new THREE.Color()), oa=renderer.getClearAlpha(), ac=renderer.autoClear;
+    const bm=new THREE.ShaderMaterial({side:THREE.DoubleSide,uniforms:{map:{value:tex}},vertexShader:'attribute vec3 color; attribute float aT; varying vec3 vC; varying vec2 vU; void main(){ vC=color*mix(1.8,1.0,aT); vU=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+      fragmentShader:'uniform sampler2D map; varying vec3 vC; varying vec2 vU; void main(){ vec4 c=texture2D(map,vU); if(c.a<0.35) discard; gl_FragColor=vec4(c.rgb*vC*0.8,1.0); }'});   // 0,8: as cores passam de 1 na ponta dos galhos e a textura não guarda
+    const bmesh=new THREE.Mesh(new THREE.BufferGeometry(),bm); bmesh.frustumCulled=false; bs.add(bmesh);
+    rt.scissorTest=true; renderer.setClearColor(0x6e6e66,0); renderer.autoClear=true;
+    TREE_G.forEach((g,sp)=>{ const G=new THREE.BufferGeometry(); G.setAttribute('position',new THREE.Float32BufferAttribute(g.p,3)); G.setAttribute('uv',new THREE.Float32BufferAttribute(g.u,2)); G.setAttribute('color',new THREE.Float32BufferAttribute(g.c,3)); G.setAttribute('aT',new THREE.Float32BufferAttribute(g.t,1)); G.setIndex(g.i); bmesh.geometry=G;
+      EL.forEach((e,r)=>{ const a=e*Math.PI/180; cam.position.set(0,IC_Y+Math.sin(a)*4,Math.cos(a)*4); cam.lookAt(0,IC_Y,0); rt.viewport.set(sp*128,r*128,128,128); rt.scissor.set(sp*128,r*128,128,128); renderer.setRenderTarget(rt); renderer.render(bs,cam); }); G.dispose(); });
+    renderer.setRenderTarget(null); renderer.setClearColor(oc,oa); renderer.autoClear=ac; bm.dispose(); }
+  const impVS=s=>s.replace('#include <uv_vertex>','').replace('#include <color_vertex>','vColor=iC.rgb*1.5;')
+    .replace('#include <beginnormal_vertex>',`vec3 cI=iP.xyz+vec3(0.0,iP.w*${IC_Y},0.0), toC=normalize(vegCam-cI); float dC=distance(iP.xyz,vegCam);
+      vec3 rI=normalize(vec3(toC.z,0.0,-toC.x)+vec3(1e-5,0.0,0.0)), uI=cross(toC,rI); float el=asin(clamp(toC.y,-1.0,1.0))*57.3+(iS.w-0.5)*10.0;
+      float row=step(17.0,el)+step(39.0,el)+step(62.0,el), mir=fract(iS.w*7.3)<0.5?-1.0:1.0;
+      vUv=vec2((iC.w+0.5+position.x*mir*0.49)/8.0,(row+0.5+position.y*0.49)/4.0);
+      vec3 objectNormal=normalize(rI*position.x*0.8+uI*position.y*0.55+toC*0.45+vec3(0.0,0.35,0.0));`)
+    .replace('#include <begin_vertex>',`float kT=${THIN}, kV=step(${SW},dC)*clamp((kT-iS.w)/0.06+1.0,0.0,1.0)*(1.0-smoothstep(${gf(VEG_FAR*.8)},${gf(VEG_FAR)},dC*(0.85+0.15*iS.w)));
+      vec3 transformed=cI+(rI*position.x*iS.x/sqrt(kT)+uI*position.y*length(vec2(iP.w*(1.0-toC.y*toC.y),iS.x*toC.y)))*${IR*.98}*kV;`);
+  const QUAD={p:[-1,-1,0,1,-1,0,1,1,0,-1,1,0],n:[0,1,0,0,1,0,0,1,0,0,1,0],u:[0,0,1,0,1,1,0,1],c:new Array(12).fill(1),t:[1,1,1,1],i:[0,1,2,0,2,3]};
+  const treeM=vegMat('T',tex,meshVS('step(dC,'+SW+')'),.4), bushM=vegMat('B',tex,meshVS(fade(VEG_BUSH)),.4), grassM=vegMat('G',tex,meshVS(fade(VEG_GRASS)),.4);
+  const nearI=TREE_G.map(g=>inst(g,treeM,5000)), farI=inst(QUAD,vegMat('I',rt.texture,impVS,.35),70000), bushI=BUSH_G.map(g=>inst(g,bushM,7000)), grassI=[inst(GRASS_G[0],grassM,20000)];
+
+  /* geração de cada quadrado: devolve uma lista de plantas por espécie */
+  const gc=[0,0,0,0], put=(a,x,y,z,h,w,rot,lean,r,cr,cg,cb,sp)=>a.push(x,y,z,h,w,rot,lean,r,cr,cg,cb,sp);
+  const TC=[[.15,.29,.16],[.17,.31,.15],[.21,.33,.13],[.21,.36,.11],[.26,.38,.12],[.36,.46,.15],[.30,.42,.17]];
+  function genTrees(cx,cz){
+    const out=TREE_G.map(()=>[]), N=300/TREE_ST;
+    for(let j=0;j<N;j++) for(let i=0;i<N;i++){
+      const gx=cx*N+i, gz=cz*N+j, a=treeAt(gx,gz); if(!a) continue;
+      const {x,y,z,s,w,r3,q,t,sp}=a, c=TC[sp], sh=groundCol(x,z,gc)[3];
+      const v=(.76+.5*hsh(gx+7,gz+19))*sh, dry=(sp>2?t>.92:t>.965)?1:0;               // algumas secas, amareladas ou avermelhadas
+      put(out[sp],x,y,z,s,w,r3*40+q*6.28,.015+q*.045,hsh(gx+401,gz-77),(c[0]+dry*.13+(q-.5)*.06)*v,(c[1]+dry*.03)*v,(c[2]-dry*.02)*v,sp);
     }
-    mesh.instanceMatrix.needsUpdate=true; if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
-  };
+    return out;
+  }
+  function genBush(cx,cz){
+    const out=BUSH_G.map(()=>[]), N=14, st=150/N;
+    for(let j=0;j<N;j++) for(let i=0;i<N;i++){
+      const gx=cx*N+i, gz=cz*N+j, r1=hsh(gx+5003,gz), r2=hsh(gx,gz+6007), r3=hsh(gx-7001,gz-311), x=(gx+r1)*st, z=(gz+r2)*st, h=Htri(x,z); if(h<.2||h>1560||vegBase(x,z)) continue;
+      const dx=H(x+60,z)-H(x-60,z), dz=H(x,z+60)-H(x,z-60), sl=Math.hypot(dx,dz)/120; if(sl>.75||triSlope(x,z)>.9) continue;
+      if(Math.hypot(x+3000,z+9000)<650) continue;                                  // complexo inimigo livre
+      const q=hsh(gx+61,gz+907), t=hsh(gx+1009,gz-13), rot=t*40, clump=sstep(.46,.68,fbm(x/130+13,z/130+77)/.875), c=groundCol(x,z,gc), sh=c[3], v=(.8+.4*q)*sh;
+      if(h<9&&nearWater(x,z,70)){ if(r3<.25+.75*clump) put(out[2],x,h-.1,z,2.2+q*2,2.6+t*2,rot,.05+q*.1,q,.42*v,.48*v,.2*v,2); continue; }   // junco na margem
+      const d=forestAt(x,z,h,sl), edge=4*d*(1-d), wet=1-sstep(40,260,h);
+      if(h<6||r3>(clump*(.3+.35*wet+.5*edge)+.22*d)*(1-sstep(.5,.75,sl))) continue;       // moitas agrupadas, mais fechadas na borda da mata e nos vales
+      const cold=coldAt(x,z,h,dx,dz);
+      if(d>.12&&t<.42){ const k=cold+(q-.5)*.2>.52?3:4, s=3+q*4.5, g=TC[k===3?0:3]; put(out[k],x,h-.15,z,s,s*(.8+r1*.4),rot,.04,q,g[0]*1.15*v,g[1]*1.15*v,g[2]*1.1*v,k); }
+      else if(cold+(1-wet)*.25+(q-.5)*.5>.66) put(out[1],x,h-.1,z,1.2+q*1.9,2+r1*2.6,rot,.05,q,.3*v,.37*v,.21*v,1);   // zimbro nos altos secos
+      else { const s=1.6+q*q*3.2; put(out[0],x,h-.15,z,s,s*(1.1+r1*.7),rot,.06,q,(.24+t*.12)*v,(.37+r1*.08)*v,.14*v,0); }
+    }
+    return out;
+  }
+  function genGrass(cx,cz){
+    const a=[], N=VEG_GRASS_N, K=4, M=N/K, CH=60;
+    for(let pj=0;pj<K;pj++) for(let pi=0;pi<K;pi++){                                  // solo avaliado por canteiro de 15 m; cada touceira só sorteia
+      const px2=(cx+(pi+.5)/K)*CH, pz=(cz+(pj+.5)/K)*CH, h0=Htri(px2,pz); if(h0<3||h0>1500) continue;
+      const sl=slopeAt(px2,pz); if(sl>.36) continue; const wet=1-sstep(40,300,h0), cl=fbm(px2/70+31,pz/70+5)/.875;
+      const p=(sstep(.3,.62,cl)*.65+.2+.3*wet)*(1-sstep(.2,.36,sl))*sstep(3,12,h0), tall=.55+.75*sstep(.4,.7,fbm(px2/210+3,pz/210+88)/.875); groundCol(px2,pz,gc); const c0=gc[0],c1=gc[1],c2=gc[2];
+      for(let j=0;j<M;j++) for(let i=0;i<M;i++){ const gx=cx*N+pi*M+i, gz=cz*N+pj*M+j, r3=hsh(gx+77,gz-8009); if(r3>p) continue; const r1=hsh(gx,gz+3001), r2=hsh(gx-4001,gz), x=(gx+r1)*CH/N, z=(gz+r2)*CH/N; if(vegBase(x,z)) continue; const y=Htri(x,z); if(y<1.5) continue;
+        const q=hsh(gx+19,gz+23), s=tall*(.6+q*.8), v=1.0+.3*r2, st2=q>.7?1:0; put(a,x,y-.06,z,s,1.5+r1*1.1,r3*60,.1+q*.2,r2,(c0*(.94+.14*st2)+.03)*v,(c1+.05)*v,c2*.9*v,0); }
+    }
+    return [a];
+  }
+
+  /* camada: quadrados guardados por posição, gerados do mais perto para o mais longe com tempo limitado por quadro */
+  const dir=new V3(), LAYERS=[];
+  function layer(CH,range,step,per,gen,pack){
+    const off=[], R=Math.ceil(range/CH)+1, rad=CH*.7072; for(let b=-R;b<=R;b++) for(let a=-R;a<=R;a++){ const d=Math.hypot(a,b)*CH; if(d<range+CH) off.push([a,b,d]); } off.sort((p,q)=>p[2]-q[2]);
+    const near=off.filter(o=>o[2]<Math.min(range,1100)).length;
+    LAYERS.push({cells:new Map(),off,CH,range,step,rad,near,gen,pack,per,ptr:0,cx:1e9,cz:1e9,px:1e9,py:0,pz:0,dx:0,dy:0,dz:0,cone:0,fresh:0,wait:0,on:true});
+  }
+  const byDraw=ls2=>{ const o=[]; for(const l of ls2) for(let i=0;i<l.length;i+=12) o.push(l.slice(i,i+12)); o.sort((p,q)=>p[7]-q[7]); return [].concat(...o); };   // em ordem de sorteio: o começo da lista é uma amostra da mata, e de longe só ele é enviado
+  const key=(a,b)=>(a+4096)*8192+b+4096;
+  function runLayer(L,maxAgl,agl){
+    const c=camera.position; if(agl>maxAgl){ if(L.on){ L.on=false; for(const s of L.per){ s.reset(); s.done(); } } return; }
+    let dirty=!L.on; L.on=true;
+    const cx=Math.floor(c.x/L.CH), cz=Math.floor(c.z/L.CH);
+    if(cx!==L.cx||cz!==L.cz){ L.cx=cx; L.cz=cz; L.ptr=0; if(L.cells.size>L.off.length*1.6) for(const [k,v] of L.cells) if(Math.hypot(v.x-c.x,v.z-c.z)>L.range+L.CH*2) L.cells.delete(k); }
+    if(L.ptr<L.off.length){ const t0=performance.now(); let made=0;
+      while(L.ptr<L.off.length){ const o=L.off[L.ptr], a=cx+o[0], b=cz+o[1], k=key(a,b);
+        if(!L.cells.has(k)){ if(made&&performance.now()-t0>(L.ptr<L.near?6:L.ptr<L.off.length*.6?VEG_MS*2.5:VEG_MS)) break;
+          const x=(a+.5)*L.CH, z=(b+.5)*L.CH, ls2=Math.abs(x)>TS/2||Math.abs(z)>TS/2?[]:L.gen(a,b), all=L.sort?byDraw(ls2):[].concat(...ls2);
+          let y0=1e9,y1=-1e9; for(let i=1;i<all.length;i+=12){ y0=Math.min(y0,all[i]); y1=Math.max(y1,all[i]); }
+          L.cells.set(k,{x,z,y:(y0+y1)/2,r:Math.hypot(L.rad,(y1-y0)/2)+20,all:all.length?new Float32Array(all):null,by:ls2.map(q=>q.length?new Float32Array(q):null)}); made++; }
+        L.ptr++; }
+      L.fresh+=made; }
+    camera.getWorldDirection(dir); const t=Math.tan(camera.fov*Math.PI/360), cone=Math.atan(t*Math.hypot(1,camera.aspect));
+    if(L.fresh&&(L.ptr>=L.off.length||++L.wait>8)) dirty=true;                       // quadrados novos entram em lotes, para não reenviar tudo a cada quadro
+    if(!dirty&&Math.hypot(c.x-L.px,c.y-L.py,c.z-L.pz)<L.step&&dir.x*L.dx+dir.y*L.dy+dir.z*L.dz>.9925&&Math.abs(cone-L.cone)<.02) return;   // 7 graus
+    L.fresh=0; L.wait=0; L.px=c.x; L.py=c.y; L.pz=c.z; L.dx=dir.x; L.dy=dir.y; L.dz=dir.z; L.cone=cone;
+    for(const s of L.per) s.reset();
+    const lim=cone+.14;                                                             // cone em volta da imagem (vale para qualquer rolagem) + folga até a próxima arrumação
+    for(const o of L.off){ const e=L.cells.get(key(cx+o[0],cz+o[1])); if(!e||!e.all) continue;
+      const x=e.x-c.x, y=e.y-c.y, z=e.z-c.z, d=Math.sqrt(x*x+y*y+z*z), r=e.r+L.step; if(d-r>L.range) continue;
+      if(d>r&&Math.acos(clamp((x*dir.x+y*dir.y+z*dir.z)/d,-1,1))>lim+Math.asin(r/d)) continue;
+      L.pack(e,d,r); }
+    for(const s of L.per) s.done();
+  }
+  const each=arr=>e=>{ for(let i=0;i<arr.length;i++) if(e.by[i]) arr[i].add(e.by[i]); }, eachT=each(nearI);
+  layer(300,VEG_FAR,60,[...nearI,farI],genTrees,(e,d,r)=>{ if(d-r<VEG_NEAR*1.15) eachT(e); if(d+r>VEG_NEAR*.85){ const k=thinK(d-r)+.06, a=e.all; let n=a.length; if(k<1){ let lo=0,hi=n/12; while(lo<hi){ const m=(lo+hi)>>1; if(a[m*12+7]<k) lo=m+1; else hi=m; } n=lo*12; } farI.add(n<a.length?a.subarray(0,n):a); } });
+  LAYERS[0].sort=true;
+  layer(150,VEG_BUSH,40,bushI,genBush,each(bushI));
+  layer(60,VEG_GRASS,12,grassI,genGrass,each(grassI));
+  return ()=>{ const agl=camera.position.y-ground(camera.position.x,camera.position.z); runLayer(LAYERS[0],1e9,agl); runLayer(LAYERS[1],VEG_BUSH,agl); runLayer(LAYERS[2],VEG_GRASS*.8,agl); };
 })();
 
-// Colisão com as árvores: refaz a conta de TREES (mesma grade e mesmos sorteios) só para as árvores vizinhas do ponto.
-// A copa é tratada como um cone, uns 15% mais estreito que o desenho; abaixo da copa conta só o tronco.
+// Colisão com as árvores: pergunta a treeAt() pelas árvores vizinhas do ponto (as mesmas que são desenhadas). Sub-bosque e capim não entram: são baixos e só visuais.
+// Copa por espécie, em fração da altura e da largura: [base, topo, raio, formato (1 = cone, 0 = arredondada)], um pouco menor que o desenho; abaixo da copa conta só o tronco.
+const TREE_HIT=[[.12,1.12,.34,1],[.12,1.12,.26,1],[.62,1.1,.34,0],[.32,1.04,.36,0],[.32,1.04,.33,0],[.17,1.08,.19,0],[.3,1,.36,0]];
 function treeHit(p){
   if(p.y>ground(p.x,p.z)+90) return false;
-  const st=600/18, i0=Math.floor(p.x/st), j0=Math.floor(p.z/st);
+  const i0=Math.floor(p.x/TREE_ST), j0=Math.floor(p.z/TREE_ST);
   for(let gz=j0-1;gz<=j0+1;gz++) for(let gx=i0-1;gx<=i0+1;gx++){
-    const r1=hsh(gx,gz), r2=hsh(gx+911,gz-577), r3=hsh(gx-313,gz+1291), x=(gx+r1)*st, z=(gz+r2)*st, s=16+r1*20, w=s*(.7+r2*.75), d=Math.hypot(p.x-x,p.z-z);
-    if(d>.34*w+3) continue;
-    const h=H(x,z); if(h<5||r3>forestAt(x,z,h,slopeAt(x,z))) continue;
-    const y0=h-1+.19*s, y1=h-1+1.15*s; if(p.y<h-1||p.y>y1) continue;
-    if(d<(p.y<y0?.06*w:.34*w*(y1-p.y)/(y1-y0))+3) return true;
+    const a=treeAt(gx,gz,p); if(!a) continue; const c=TREE_HIT[a.sp], t=(p.y-a.y)/a.s; if(t<0||t>c[1]) continue;
+    const k=(t-c[0])/(c[1]-c[0]), rad=k<0?.05:c[2]*(c[3]?1-k:Math.sqrt(1-(2*k-1)*(2*k-1)));   // 3 m de folga: a largura da fuselagem
+    if(Math.hypot(p.x-a.x,p.z-a.z)<rad*a.w+3) return true;
   }
   return false;
 }
