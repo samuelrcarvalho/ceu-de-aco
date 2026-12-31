@@ -244,28 +244,23 @@ let seaMat=null;
         vec2 bw=nW.xz*nW.xz; bw/=max(bw.x+bw.y,1e-4);
         vec3 side=texture2D(map,vWp.zy*vec2(0.0023,0.0037)).rgb*bw.x+texture2D(map,vWp.xy*vec2(0.0023,0.0037)).rgb*bw.y;
         float streak=texture2D(map,vec2((vWp.x+vWp.z)*0.0085,vWp.y*0.0007)).r;                // escorridos verticais de erosão e água
-        // camadas: em vez de linhas retas pela altura, a altura é entortada por ruído em três escalas (ondas largas, médias e miúdas),
-        // a espessura muda de região para região e manchas de rocha maciça apagam as faixas
-        // (as ondas largas são somas de senos, sem ler textura: ler textura a mais pesa bastante no terreno)
-        float wa=sin(vWp.x*0.0013+1.7*sin(vWp.z*0.0009))*sin(vWp.z*0.0011+1.3*sin(vWp.x*0.0007+2.0));       // -1 a 1, ondas de 3 a 5 km
+        // ROCHA MACIÇA: sem camadas. O paredão é pedra inteira, rachada de cima a baixo por juntas verticais irregulares (dois jogos, em direções
+        // diferentes), que aparecem e somem ao longo da altura; cada coluna tem um tom. Tudo calculado, sem ler textura a mais (pesa no terreno inteiro).
+        float dC=length(vViewPosition), eJ=0.3+dC*0.0018, far=1.0-smoothstep(1800.0,5200.0,dC);              // de longe as juntas somem em vez de cintilar
         float wb=sin(vWp.x*0.00047+vWp.z*0.00031+2.0*sin(vWp.z*0.0006+0.8));                              // -1 a 1, regiões de uns 10 km
-        float wc=sin(vWp.x*0.0041+2.1*sin(vWp.z*0.0033+wa*2.0))*sin(vWp.z*0.0037+1.9*sin(vWp.x*0.0029)+vWp.y*0.004);   // manchas de 1 a 2 km
-        float hy=vWp.y+wa*150.0+wc*45.0+(n1-0.75)*170.0+(fine-0.75)*30.0;   // a textura vale 0,75 em média, de 0,58 a 0,92
-        float st=hy*0.03*(1.0+0.22*wb);
-        float b1=smoothstep(0.2,0.8,sin(st)*0.5+0.5), b2=smoothstep(0.35,0.65,sin(st*2.7+1.3)*0.5+0.5), b3=sin(st*8.3+n1*5.0)*0.5+0.5;
-        vec3 rock=mix(vec3(0.60,0.35,0.24),vec3(0.80,0.61,0.43),b1); rock=mix(rock,vec3(0.47,0.28,0.20),b2*0.38);
-        rock*=0.93+0.14*b3;                                                                    // camadas finas dentro das camadas grossas
-        rock=mix(rock,vec3(0.92,0.85,0.72),smoothstep(0.88,0.98,sin(st*1.31+2.0)*0.5+0.5)*0.5*smoothstep(-0.2,0.4,wb));   // faixas claras de calcário, só em parte do mapa
-        rock*=1.0-0.14*smoothstep(0.34,0.0,abs(sin(st*2.7+1.3)));                              // frestas escuras entre as camadas
-        float ms=smoothstep(0.25,0.6,wc+(n1-0.75)*2.5);
-        vec3 mass=mix(vec3(0.52,0.40,0.31),vec3(0.66,0.56,0.46),smoothstep(0.6,0.9,fine)); mass=mix(mass,vec3(0.50,0.49,0.47),smoothstep(${(500*HK).toFixed(1)},${(1300*HK).toFixed(1)},vWp.y)*0.6);
-        rock=mix(rock,mass,ms*0.8+0.06);                                                       // rocha maciça, sem faixas
-        rock*=mix(vec3(1.10,0.92,0.84),vec3(0.94,1.02,0.96),wb*0.5+0.5);                     // tom da região: mais vermelho ou mais ocre
-        rock=mix(rock,vec3(0.70,0.68,0.64),smoothstep(${(1250*HK).toFixed(1)},${(1600*HK).toFixed(1)},vWp.y)*0.6);
-        rock=mix(rock,vec3(0.36,0.30,0.25),smoothstep(130.0,15.0,vWp.y)*0.45);                 // pé do paredão, escuro e terroso
+        float wc=sin(vWp.x*0.0041+2.1*sin(vWp.z*0.0033))*sin(vWp.z*0.0037+1.9*sin(vWp.x*0.0029)+vWp.y*0.004);   // manchas de 1 a 2 km
+        float ku=(vWp.x*0.83+vWp.z*0.56)/26.0+1.3*sin(vWp.y*0.006+wc*2.0)+(n1-0.75)*3.0, cb=floor(ku), fu=ku-cb;   // colunas de uns 26 m, tortas
+        float kv=(vWp.z*0.87-vWp.x*0.49)/11.0+0.9*sin(vWp.y*0.011+1.7)+(fine-0.75)*2.0, fv=fract(kv);            // jogo mais fino, em outra direção
+        float hb=fract(sin(cb*12.9898)*43758.5453);
+        vec3 rock=mix(vec3(0.64,0.46,0.33),vec3(0.79,0.63,0.46),smoothstep(-0.6,0.6,wc));                  // arenito, com manchas largas mais claras
+        rock=mix(rock,vec3(0.67,0.38,0.27),smoothstep(-0.2,0.7,wb)*0.6);                                   // regiões mais avermelhadas
+        rock*=0.88+0.24*hb*far;                                                                            // cada coluna num tom
+        float on1=smoothstep(0.25,0.6,sin(vWp.y*0.013+cb*2.4+n1*8.0)*0.5+0.5), on2=smoothstep(0.45,0.8,sin(vWp.y*0.021+floor(kv)*1.9)*0.5+0.5);
+        float jv=(1.0-smoothstep(0.0,eJ/26.0,min(fu,1.0-fu)))*on1, jw=(1.0-smoothstep(0.0,eJ/11.0,min(fv,1.0-fv)))*on2;
+        rock*=1.0-far*(0.45*jv+0.25*jw);
+        rock=mix(rock,vec3(0.66,0.65,0.62),smoothstep(${(1250*HK).toFixed(1)},${(1600*HK).toFixed(1)},vWp.y)*0.6);
+        rock=mix(rock,vec3(0.36,0.30,0.25),smoothstep(130.0,15.0,vWp.y)*0.45);                             // pé do paredão, escuro e terroso
         rock=mix(rock,vec3(0.30,0.33,0.30),smoothstep(6.0,-30.0,vWp.y)*0.7);
-        float gul=sin((vWp.x-vWp.z)*0.021+3.0*sin(vWp.y*0.0045+wa*3.0)+n1*9.0);                 // sulcos verticais largos, cruzando as camadas
-        rock*=1.0-0.22*smoothstep(0.45,0.9,gul)*smoothstep(0.4,0.7,sl);
         rock*=side*1.12*(0.74+0.5*streak);
         rock=mix(rock,rock*vec3(0.62,0.6,0.62),smoothstep(0.55,0.75,streak)*smoothstep(0.45,0.7,sl)*0.6);   // verniz escuro nos trechos mais em pé
         // terreno suave: manchas largas de tom (mais seco / mais verde) para quebrar a repetição da textura
