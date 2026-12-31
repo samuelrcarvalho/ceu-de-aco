@@ -81,6 +81,8 @@ details{margin-top:12px;font-size:13px} summary{cursor:pointer;color:var(--hud)}
 .hr>span:last-child{text-align:right;opacity:.9;line-height:1.35}
 .hr kbd{display:inline-block;min-width:15px;padding:4px 7px;border:1.5px solid rgba(230,242,238,.55);border-radius:6px;background:rgba(230,242,238,.07);font:600 12px ui-monospace,Menlo,Consolas,monospace;color:#e6f2ee;text-align:center}
 .hr i{font-style:normal;opacity:.5;font-size:11px}
+#helpCr{margin:4px 0 14px;font-size:11px;opacity:.6}
+#helpCr a{color:inherit}
 #helpB{position:sticky;bottom:0;background:#07101a;border-top:1px solid var(--line);padding:8px 0 16px;margin-top:8px}
 #helpVol{max-width:620px}
 .hv{display:flex;align-items:center;gap:16px;padding:7px 0;font-size:13px}
@@ -98,7 +100,7 @@ details{margin-top:12px;font-size:13px} summary{cursor:pointer;color:var(--hud)}
 #repT{flex:1;min-width:50px;accent-color:#8dffc0} #repL{font-size:12px;color:var(--hud);white-space:nowrap}
 </style>
 <div id="rep"><button data-r="back">−10s</button><button data-r="play" id="repP">❚❚</button><button data-r="fwd">+10s</button><input type="range" id="repT" min="0" max="1" value="0" aria-label="Ponto do replay"><span id="repL">0:00 / 0:00</span><button data-r="spd" id="repS">1×</button><button data-r="cam">CÂM</button><button data-r="free">LIVRE</button><button data-r="jet">AVIÃO</button><button data-r="exit">SAIR</button></div>
-<div id="help"><div id="helpIn"><h2 id="helpT">AJUDA</h2><div id="helpKeys"></div><div id="helpB"><div id="helpVol"><div class="hv"><span>Música</span><input type="range" id="hMus" min="0" max="100" step="5"><span id="hMusV"></span></div><div class="hv"><span>Sons do jogo</span><input type="range" id="hSfx" min="0" max="100" step="5"><span id="hSfxV"></span></div><div class="hv" id="hVozL" style="display:none"><span>Voz do adversário</span><input type="range" id="hVoz" min="0" max="100" step="5"><span id="hVozV"></span></div></div><div id="helpF"><button class="go" id="helpX">FECHAR</button><span id="helpN"></span></div></div></div></div>
+<div id="help"><div id="helpIn"><h2 id="helpT">AJUDA</h2><div id="helpKeys"></div><p id="helpCr"><span>Modelo 3D da bomba baseado em </span><a href="https://sketchfab.com/3d-models/us-navy-gbu-32-jdam-guided-bomb-war-thunder-e5647bec47a449a1ac44fb6735968978" target="_blank" rel="noopener">“US Navy GBU-32 JDAM guided bomb (War Thunder)”</a><span>, de </span><a href="https://sketchfab.com/KojfDiscord" target="_blank" rel="noopener">KojfDiscord</a><span>, licença </span><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC-BY 4.0</a></p><div id="helpB"><div id="helpVol"><div class="hv"><span>Música</span><input type="range" id="hMus" min="0" max="100" step="5"><span id="hMusV"></span></div><div class="hv"><span>Sons do jogo</span><input type="range" id="hSfx" min="0" max="100" step="5"><span id="hSfxV"></span></div><div class="hv" id="hVozL" style="display:none"><span>Voz do adversário</span><input type="range" id="hVoz" min="0" max="100" step="5"><span id="hVozV"></span></div></div><div id="helpF"><button class="go" id="helpX">FECHAR</button><span id="helpN"></span></div></div></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
