@@ -1,8 +1,8 @@
 import {test,before,after} from 'node:test'; import assert from 'node:assert/strict';
 import {subirServidor,subirArquivos,abreChrome,duasAbas,PARADO,dorme} from './util.mjs';
 let S,C; before(async()=>{ [S,C]=await Promise.all([subirServidor({vars:{ICE_VAZIO:'1'}}),abreChrome()]); }); after(async()=>{ C&&await C.fim(); S&&S.parar(); });
-test('sair do duelo e jogar uma missão',async()=>{ const j=await duasAbas({servidor:S,chrome:C,antesA:'localStorage.setItem("ceudeaco_voo","arc");',antesB:'localStorage.setItem("ceudeaco_carga",JSON.stringify({0:{ir:1,rd:2,ag:0,bomb:2}}));'}); await j.entra(); await j.passo(1/30,120); assert.equal(await j.b.ev('location.search'),'');
-  const b=j.b; await b.ev('__duel.duelBotao("sair")'); assert.deepEqual(await b.ev('[__duel.D.on,__duel.D.rival,__duel.NET.pc,__duel.arcade(),__game.ents().length]'),[false,null,null,false,0]);
+test('sair do duelo e jogar uma missão',async()=>{ const j=await duasAbas({servidor:S,chrome:C,antesB:'localStorage.setItem("ceudeaco_carga",JSON.stringify({0:{ir:1,rd:2,ag:0,bomb:2}}));'}); await j.entra(); await j.passo(1/30,120); assert.equal(await j.b.ev('location.search'),'');
+  const b=j.b; await b.ev('__duel.duelBotao("sair")'); assert.deepEqual(await b.ev('[__duel.D.on,__duel.D.rival,__duel.NET.pc,__duel.arcade(),__game.ents().length]'),[false,null,null,true,0]);
   await b.ev('__game.startMission(0);for(let i=0;i<60;i++)__game.step(1/30)'); assert.deepEqual(await b.ev('__game.info().ammo'),[480,1,2,0,2]); await b.ev('__game.K.thrUp=true;for(let i=0;i<300;i++)__game.step(1/30)');
   await b.ev('__game.action("pause")'); assert.equal(await b.ev('__duel.pausado()'),true); assert.match(await b.texto(),/REINICIAR[\s\S]*REPLAY/); const z=await b.ev('__game.P.pos.z'); await b.ev('for(let i=0;i<30;i++)__game.step(1/30)'); assert.equal(await b.ev('__game.P.pos.z'),z);
   const f=await b.ev('(()=>{const g=__game;g.rep.start();for(let k=0;k<900&&g.rep.st().i<g.rep.rec().dt.length;k++)g.step(1/30);return [g.rep.st().bad,g.rep.st().i,g.P.pos.z]})()'); assert.deepEqual(f,[false,360,z]); assert.deepEqual(b.erros,[]); await j.fim(); });

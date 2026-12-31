@@ -22,7 +22,7 @@ Mais de 2 jogadores, cooperativo, armas de solo, lista pública de salas, rankin
 6. Quem cai volta em 5 s, a pelo menos 15 km do adversário, com integridade, combustível e armas cheios.
 7. Vence quem fizer 5 pontos primeiro. A tela final oferece **REVANCHE** (os dois precisam aceitar) e **MENU**.
 
-O HUD mostra o placar e a latência. O duelo é sempre arcade (decidido depois do primeiro teste), sem mudar a preferência salva de ninguém.
+O HUD mostra o placar e a latência. O voo é sempre arcade, no duelo e na campanha (decidido depois do primeiro teste).
 
 **Sem pausa:** P/Esc abre um menu com CONTINUAR e SAIR, e H abre a ajuda, mas o avião continua voando. A aba escondida para o jogo; após 3 s sem dados aparece "adversário sem sinal" e, após 15 s, a partida termina por ausência.
 
