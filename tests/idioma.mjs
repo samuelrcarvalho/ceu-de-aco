@@ -19,7 +19,7 @@ export const COLETA=`(async()=>{
     G.set({cam:1}); G.action('gear'); run(.1); P.speed=120; G.action('gear'); run(1); for(let k=0;k<21;k++) G.action('flare'); run(.2);
     for(let k=0;k<4;k++){ G.action('weapon'); for(let n=0;n<4;n++) G.action('fire'); run(.8); ar(); }
     for(let k=0;k<4;k++){ ar(); P.fuel=k?500:0; run(28); }
-    G.action('pause'); G.step(1/30); tela(); clica('[data-unit="imp"]'); clica('[data-dev]'); clica('[data-resume]'); G.set({cam:1}); run(.2); G.set({cam:7}); run(.2); G.action('pause'); clica('[data-unit="met"]'); clica('[data-dev]'); clica('[data-resume]');
+    G.action('pause'); G.step(1/30); tela(); clica('[data-unit="imp"]'); DEV=true; clica('[data-resume]'); G.set({cam:1}); run(.2); G.set({cam:7}); run(.2); G.action('pause'); clica('[data-unit="met"]'); DEV=false; clica('[data-resume]');
     for(const e of [...G.ents()]) if(e.team===1) G.kill(e); run(.2);
     P.pos.set(26000,3000,0); run(4); if(G.state()!=='end') run(4); tela();
     if(i<2){ G.rep.start(); run(1); G.set({cam:8}); run(.2); G.set({cam:9}); run(.2); G.rep.toggle(); run(.1); G.rep.exit(); G.step(1/30); tela(); }

@@ -23,6 +23,7 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 - Radar: `radarUpd()` marca `e.vis` (linha livre pelo relevo, `losFree()`) e guarda em `e.seen` a última posição detectada; roda na simulação. Para mostrar um alvo, usar `tgPos(e)`, não `e.pos`. Baterias, navios e caças só lançam míssil com linha livre.
 - Flares: `dropFlares()`, alarme a 1,5 s do impacto em `flareAlarm()` (`FL_WARN`, `FL_WIN`). Trava da GBU-32: `bombReach()` simula a queda guiada e tem de acompanhar as contas da bomba em `updateProjectiles()`.
 - Armamento: escolhido no briefing (`armory()`), limitado pelos compartimentos (`LD_MAIN`, `LD_SIDE`, `LD_COST`, cargas prontas em `LD_PRE`); `getLoad(i)` devolve a carga salva da missão.
+- O jogo sempre abre com música em 10% e sons em 50% (`MUSV`, `SFXV`; não ficam salvos), só existe o voo arcade (`ARC` fixo em true) e a telemetria saiu das Configurações (`DEV` só pelo console).
 
 ## CrazyGames
 - `node tools/build-cg.mjs` monta `dist-cg/` e `dist-cg.zip` (fora do git) a partir do `index.html`; o site próprio não usa nada disso.
@@ -35,6 +36,8 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 - Antigos: `tests/*.py` usam Playwright + Chrome sem tela. Eles geram `test.html` trocando as URLs de CDN por `tests/vendor/`.
 - Os caminhos dentro dos scripts (`/home/claude/game`, `/home/claude/test`) são do ambiente antigo: ajustar antes de rodar.
 - Sem Playwright, dá para testar com o Chrome instalado: abrir sem tela com `--remote-debugging-port` e comandar pelo protocolo DevTools usando o `WebSocket` do Node (sem dependências).
+- Kit pronto em `tests/kit/` (Chrome sem tela, sem dependências): `tests/kit/run.sh replay` (replay tem de dar `firstDiff` -1), `run.sh eval <arquivo.js> [png]`, `run.sh bench "bench=1&t=20&sync=1&max=1"`. `KIT_PORT` muda as portas.
+- Medição de desempenho: abrir o jogo com `?bench=1` roda um voo fixo de 60 s (`benchFly()`) e mostra FPS e tempo por quadro; `sync=1` inclui a placa de vídeo, `max=1` roda sem esperar a tela, `t=` muda a duração. Resultado em `window.__bench`.
 - Ganchos de teste na página: `window.__noLoop`, `window.__noRender`, `window.__game` (step, startMission, P, K, state, rep), `window.__dbg` (camera, renderer, scene, H).
 
 ## Pendências e cuidados

@@ -35,6 +35,12 @@ let soma=0; for(const f of await readdir(root,{recursive:true,withFileTypes:true
   eq('sem crédito nem modelo da bomba',[await p.ev(`document.querySelector('[data-menu]').click(); !!document.getElementById('helpCr')||/War Thunder/.test(document.getElementById('card').textContent)`),await p.ev(`performance.getEntriesByType('resource').some(r=>/gbu32/.test(r.name))`)],[false,false]);
   ok('sem botão de tela cheia',!/fullscreen/i.test(await p.ev('document.body.innerHTML'))); eq('sem erros',p.errors,[]); await p.close(); }
 
+// --- cada abertura: música em 10%, sons em 50%, só voo arcade e sem telemetria, mesmo com escolhas antigas salvas no navegador
+{ const p=await abre({init:LOOP+"for(const [k,v] of [['mus','0.9'],['sfx','1'],['voo','real'],['dev','1']]) localStorage.setItem('ceudeaco_'+k,v);"});
+  eq('volumes, voo e telemetria ao abrir',await p.ev('[MUSV,SFXV,ARC,DEV]'),[.1,.5,true,false]);
+  eq('Configurações: sem voo nem telemetria',await p.ev(`[document.querySelectorAll('[data-voo],[data-dev]').length,document.querySelectorAll('[data-unit]').length,document.getElementById('musR').value,document.getElementById('sfxR').value]`),[0,2,'10','50']);
+  await p.ev(`for(const [i,v] of [['musR',70],['sfxR',30]]){ const e=document.getElementById(i); e.value=v; e.dispatchEvent(new Event('input',{bubbles:true})); }`);
+  eq('ajuste do jogador vale na hora e não é salvo',await p.ev(`[MUSV,SFXV,localStorage.getItem('ceudeaco_mus'),localStorage.getItem('ceudeaco_sfx')]`),[.7,.3,'0.9','1']); await p.close(); }
 }
 if(parte==='sdk'){
 // --- toque e idioma pelo SDK
