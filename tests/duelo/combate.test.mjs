@@ -26,3 +26,8 @@ test('vida antiga e repetição não contam',async()=>{ const j=await cauda(2500
 test('valida recusa combate estranho',async()=>{ const p=await C.aba(S.url); const v=x=>p.ev('__duel.valida('+x+')'), t='{t:"tiro",id:1,w:"rd",p:[0,1,0],d:[0,0,-1],v:[0,0,0],spd:260,drop:.28,trava:true,vida:1';
   assert.equal(await v(t+'}'),true); for(const x of ['w:"bomb"','w:"gun"','d:[0,0,0]','spd:1e9','drop:99','trava:1','id:-1']) assert.equal(await v(t+','+x+'}'),false,x);
   assert.equal(await v('{t:"missil",id:1,r:"acerto"}'),true); assert.equal(await v('{t:"missil",id:1,r:"x"}'),false); assert.equal(await v('{t:"bala"}'),false); assert.equal(await v('{t:"flare"}'),true); await p.fecha(); });
+test('montanha esconde o rival do radar',async()=>{ const j=await cauda(2500,2); await trava(j);
+  // B desce para trás de um paredão: 100 m acima do chão, com pelo menos 80 m de relevo acima da linha até A
+  const achou=await j.b.ev(`(()=>{const P=__game.P,a=__duel.D.rival.pos,H=__dbg.H;for(let r=3000;r<12000;r+=500)for(let g=0;g<6.28;g+=.1){const x=a.x+Math.cos(g)*r,z=a.z+Math.sin(g)*r,y=Math.max(0,H(x,z))+100;let m=0;for(let t=.05;t<.95;t+=.01)m=Math.max(m,H(a.x+(x-a.x)*t,a.z+(z-a.z)*t)-(a.y+(y-a.y)*t));if(m>80){P.pos.set(x,y,z);return true;}}return false;})()`); assert.ok(achou);
+  await j.passo(1/30,12); assert.equal(await j.a.ev('__duel.D.rival.vis'),false); assert.equal(await j.b.ev('__duel.D.rival.vis'),false); assert.equal(await j.a.ev('__game.info().lockT'),0); assert.equal(await j.a.ev('__game.info().tgt'),'Adversário');
+  assert.ok(await j.a.ev('__duel.D.rival.seen.distanceTo(__duel.D.rival.pos)')>1000); await fim(j); });

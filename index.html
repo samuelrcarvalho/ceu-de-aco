@@ -1464,9 +1464,23 @@ function dropFlares(){
   if(D.on) NET.certo({t:'flare'});
   noise(.25,3000,.12);
 }
-function nextTarget(){
-  const list=ents.filter(e=>e.alive&&e.team===1).sort((a,b)=>a.pos.distanceTo(P.pos)-b.pos.distanceTo(P.pos));
-  if(!list.length){ tgt=null; return; }
+/* Radar: só há resposta com linha livre até o alvo. Sem ela, o inimigo some do radar e da tela, não trava e fica em e.seen a última posição
+   detectada (antes do primeiro contato, a posição inicial). Faz parte da simulação: a detecção decide alvo e trava, que o replay refaz. */
+function losFree(a,b,up){   // o relevo deixa a linha de a até b livre? up: altura somada a b (alvos de superfície ficam rentes ao chão). Os 60 m de cada ponta não contam
+  const dx=b.x-a.x, dy=b.y+(up||0)-a.y, dz=b.z-a.z, L=Math.hypot(dx,dz), n=Math.ceil(L/60);
+  for(let k=1;k<n;k++){ const t=k/n; if(L*t<60||L*(1-t)<60) continue; if(a.y+dy*t<ground(a.x+dx*t,a.z+dz*t)) return false; }
+  return true;
+}
+const tgPos=e=>e.vis||!e.seen?e.pos:e.seen;   // onde o piloto acha que o alvo está
+function radarUpd(){
+  for(const e of ents){ if(!e.alive) continue;
+    e.vis=e.team===0||losFree(P.pos,e.pos,e.air?0:10);
+    if(!e.seen) e.seen=e.pos.clone(); else if(e.vis) e.seen.copy(e.pos); }
+  if(tgt&&!tgt.vis&&WEAP[wIdx].id!=='bomb') lockT=0;   // a GBU-32 vai por coordenadas: não depende do radar
+}
+function nextTarget(){   // detectados pelo radar e alvos principais (posição conhecida pelo briefing)
+  const list=ents.filter(e=>e.alive&&e.team===1&&(e.vis||e.primary)).sort((a,b)=>tgPos(a).distanceTo(P.pos)-tgPos(b).distanceTo(P.pos));
+  if(!list.length){ if(tgt&&!tgt.alive) tgt=null; return; }
   const i=list.indexOf(tgt); tgt=list[(i+1)%list.length]; lockT=0; beep(880,.05,.04);
 }
 function toggleGear(){
@@ -1478,7 +1492,7 @@ function toggleGear(){
 function nextWeapon(){ do{ wIdx=(wIdx+1)%WEAP.length; }while(wIdx&&!loadNow[WEAP[wIdx].id]); lockT=0; beep(660,.05,.04); }   // pula as armas que não foram carregadas
 // ALVO só existe com alvo selecionado e ARMA só com míssil ou bomba em voo: sem isso, o C (avança) e o X (volta) pulam essas câmeras; quando acabam, volta para a câmera anterior (camPrev)
 let camTg=null, camTgT=0;   // câmera ALVO: alvo mostrado e tempo que ela ainda fica nele depois de destruído (só imagem, não entra na simulação)
-const camOk=m=>m===3?(camMode===3?!!camTg:!!(tgt&&tgt.alive)):m===4?!!(lastWeapon&&lastWeapon.alive):m>=8?REP.on:true;   // as câmeras LIVRE e ROTA só existem no replay
+const camOk=m=>m===3?(camMode===3?!!camTg:!!(tgt&&tgt.alive&&tgt.vis)):m===4?!!(lastWeapon&&lastWeapon.alive):m>=8?REP.on:true;   // as câmeras LIVRE e ROTA só existem no replay
 let camPrev=1;
 const FK={}, freeP=new THREE.Vector3(); let freeYaw=0, freePitch=0;   // câmera livre: teclas seguradas, posição e direção
 // Passeio pelo cenário na câmera livre: o passo de cada gesto cresce com a altura sobre o chão e com a distância até o avião (rente ao solo ou colado no caça anda metros; lá de cima, quilômetros)
@@ -1599,7 +1613,7 @@ function startMission(i,rep){
   P.rwy=M.base.pos.y+2; P.pos.set(M.base.pos.x,P.rwy+1.9,M.base.pos.z+690); P.speed=0; P.thr=0; P.onGround=true; P.airT=0; P.hdg=0; P.rot=0; P.gear=true; P.gearT=0; P.stall=0;
   camF.set(0,0,-1); camU.set(0,1,0);
   state='play'; paused=false; $('panel').style.display='none'; $('touch').style.display=isTouch?'block':'none';
-  say(MISSIONS[i].type.toUpperCase()+' · '+MISSIONS[i].name); say('Potência no máximo e puxe o manche a '+spdTxt(83)); nextTarget();
+  say(MISSIONS[i].type.toUpperCase()+' · '+MISSIONS[i].name); say('Potência no máximo e puxe o manche a '+spdTxt(83)); radarUpd(); nextTarget();
 }
 
 /* ---------- entrada ---------- */
@@ -1852,7 +1866,7 @@ function updatePlayer(dt){
   if(tgt&&!tgt.alive) tgt=null;
   if(!tgt) nextTarget();
   let ok=false;
-  if(tgt&&w.range&&tgt.air===w.air){
+  if(tgt&&tgt.vis&&w.range&&tgt.air===w.air){
     _v.copy(tgt.pos).sub(P.pos); const d=_v.length();
     ok=d<w.range&&_v.normalize().angleTo(fwd)<0.42;
   }
@@ -1874,7 +1888,7 @@ function updateEnts(dt){
       e.vel.copy(e.dir).multiplyScalar(e.speed); e.pos.addScaledVector(e.vel,dt); orient(e.mesh,e.dir);
       e.cd-=dt;
       if(tg.alive){
-        if(e.cd<=0&&d<3600&&d>650&&ang<.3){ launch(e,tg,ENM,e.dir,'en'); e.cd=11+grnd()*7; if(tg===P){ say('ALERTA: míssil no ar!',true); } }
+        if(e.cd<=0&&d<3600&&d>650&&ang<.3&&losFree(e.pos,tg.pos)){ launch(e,tg,ENM,e.dir,'en'); e.cd=11+grnd()*7; if(tg===P){ say('ALERTA: míssil no ar!',true); } }
         if(d<750&&ang<.12) damage(tg,(tg===P?9:12)*dt);
       }
     }else if(e.kind==='bomber'||e.kind==='transport'){
@@ -1883,7 +1897,7 @@ function updateEnts(dt){
       e.cd-=dt;
       if(e.cd<=0&&P.alive){
         const d=e.pos.distanceTo(P.pos), agl=P.pos.y-ground(P.pos.x,P.pos.z);
-        if(d<7000&&agl>140){
+        if(d<7000&&agl>140&&losFree(P.pos,e.pos,10)){   // com montanha no meio, a bateria não vê o avião
           _v.copy(P.pos).sub(e.pos).normalize(); _v.y=Math.max(_v.y,.45); _v.normalize();
           const m=launch(e,P,ENM,_v,'en'); m.pos.y+=20; e.cd=10+grnd()*5; say('ALERTA: lançamento antiaéreo!',true);
         }else e.cd=1;
@@ -2010,7 +2024,7 @@ function routeCam(dt){
 }
 function updateCamera(dt){
   if(camMode===3){                                                          // alvo destruído: a câmera fica 2 s na explosão e volta para a câmera anterior
-    if(camTg&&!camTg.alive){ camTgT-=dt; if(camTgT<=0) camTg=null; } else if(tgt&&tgt.alive){ camTg=tgt; camTgT=2; } else camTg=null;
+    if(camTg&&!camTg.alive){ camTgT-=dt; if(camTgT<=0) camTg=null; } else if(tgt&&tgt.alive&&tgt.vis){ camTg=tgt; camTgT=2; } else camTg=null;
   } else camTg=null;
   if(!camOk(camMode)) nextCam(camPrev);
   let mode=camMode, fov=65;
@@ -2134,14 +2148,14 @@ function hudPiloto(cx,cy,nav){
     hx.stroke();
     hx.beginPath(); hx.moveTo(cx,hy+2*u); hx.lineTo(cx-5*u,hy+10*u); hx.lineTo(cx+5*u,hy+10*u); hx.closePath(); hx.stroke();
     txt(('00'+Math.round(hd)%360).slice(-3),cx,hy+26*u,15,C_H2,'center');
-    if(nav){ let b=Math.atan2(nav.pos.x-P.pos.x,-(nav.pos.z-P.pos.z))*180/Math.PI-hd; b-=Math.round(b/360)*360;
+    if(nav){ const np=tgPos(nav); let b=Math.atan2(np.x-P.pos.x,-(np.z-P.pos.z))*180/Math.PI-hd; b-=Math.round(b/360)*360;
       const x=cx+clamp(b,-span,span)*pp, y=hy+8*u, q=5*u; hx.strokeStyle=M.rtb?C_ALLY:C_WARN; hx.beginPath(); hx.moveTo(x,y-q); hx.lineTo(x+q,y); hx.lineTo(x,y+q); hx.lineTo(x-q,y); hx.closePath(); hx.stroke(); hx.strokeStyle=C_H2; }
     // blocos de texto nos cantos de baixo
     const fk=P.fuel/FUEL_MAX, lx=cx-tx, rx2=cx+tx, ty=Ht-(isTouch?150:54)*u;
     txt('POT '+Math.round(P.thr*100)+'%'+(P.fuel<=0?' APAGADO':P.thr>.9?' PC':'')+(braking()?' FREIO':''),lx,ty,11,P.thr>.9?'#ffb347':C_H2,'left');
     txt('COMB '+Math.round(P.fuel).toLocaleString('pt-BR')+' kg',lx,ty+16*u,11,fk<.1?C_WARN:fk<.25?'#ffb347':C_H2,'left');
     txt('TREM '+(P.gearT===0?'BAIXADO':P.gearT===1?'RECOLHIDO':'EM TRÂNSITO'),lx,ty+32*u,10,C_H2,'left');
-    const nv=nav||M.base; if(nv){ txt(nv===M.base?'PORTO ÂMBAR':nv.name,rx2,ty,11,C_H2,'right'); txt('DIST '+distTxt(nv.pos.distanceTo(P.pos)),rx2,ty+16*u,11,C_H2,'right'); }
+    const nv=nav||M.base; if(nv){ txt(nv===M.base?'PORTO ÂMBAR':nv.name,rx2,ty,11,C_H2,'right'); txt('DIST '+distTxt(tgPos(nv).distanceTo(P.pos))+(nv.vis?'':' · SEM CONTATO'),rx2,ty+16*u,11,C_H2,'right'); }
     txt(WEAP[wIdx].name+' '+ammo[wIdx]+' · FLR '+flares,rx2,ty+32*u,10,ammo[wIdx]?C_H2:C_WARN,'right'); }
   txt('CAM HUD',Wd-12*u,22*u,9.5,C_H2,'right');
   // mensagens e avisos do jogo
@@ -2174,11 +2188,13 @@ function drawHUD(mode){
   // marcadores
   for(const e of ents){
     if(!e.alive||e.kind==='base') continue;
-    const s=project(e.pos); if(!s.on) continue;
-    const d=e.pos.distanceTo(P.pos), col=e.team===0?C_ALLY:(e.air?C_WARN:C_GND), r=clamp(9000/d,7,22)*U;
+    if(!e.vis&&e!==tgt) continue;
+    const ep=tgPos(e), s=project(ep); if(!s.on) continue;
+    const d=ep.distanceTo(P.pos), col=e.team===0?C_ALLY:(e.air?C_WARN:C_GND), r=clamp(9000/d,7,22)*U;
     hx.strokeStyle=col; hx.lineWidth=(e===tgt?2.2:1.2)*U;
     if(e===tgt){
-      hx.strokeRect(s.x-r*1.5,s.y-r*1.5,r*3,r*3);
+      if(!e.vis){ hx.setLineDash([4*U,4*U]); txt('SEM CONTATO',s.x,s.y+r*1.5+24*U,9,col,'center'); }   // tracejado: última posição detectada
+      hx.strokeRect(s.x-r*1.5,s.y-r*1.5,r*3,r*3); hx.setLineDash([]);
       if(lockT>1){ hx.beginPath(); hx.moveTo(s.x,s.y-r*2.3); hx.lineTo(s.x+r*2.3,s.y); hx.lineTo(s.x,s.y+r*2.3); hx.lineTo(s.x-r*2.3,s.y); hx.closePath(); hx.stroke(); txt('TRAVADO',s.x,s.y-r*2.6,11,C_WARN,'center'); }
       else if(lockT>0) txt('TRAVANDO…',s.x,s.y-r*1.9,10,col,'center');
       txt(distTxt(d),s.x,s.y+r*1.5+12*U,10,col,'center');
@@ -2190,7 +2206,7 @@ function drawHUD(mode){
   if(M.rtb){ const s=project(M.base.pos); if(s.on){ const r=13*U; hx.strokeStyle=C_ALLY; hx.lineWidth=2*U; hx.beginPath(); hx.moveTo(s.x,s.y-r); hx.lineTo(s.x+r,s.y); hx.lineTo(s.x,s.y+r); hx.lineTo(s.x-r,s.y); hx.closePath(); hx.stroke();
       txt('BASE '+distTxt(P.pos.distanceTo(M.base.pos)),s.x,s.y-r-4*U,10,C_ALLY,'center'); } }
   // seta para o alvo (ou para a base) fora da tela
-  if(nav&&mode!==7){ const s=project(nav.pos);   // na câmera HUD a direção aparece na fita de proa
+  if(nav&&mode!==7){ const s=project(tgPos(nav));   // na câmera HUD a direção aparece na fita de proa
     if(!s.on){ const a=Math.atan2(-s.cy,s.cx)*(s.front?1:1), R=Math.min(Wd,Ht)*.33, ax=cx+Math.cos(a)*R, ay=cy+Math.sin(a)*R;
       hx.save(); hx.translate(ax,ay); hx.rotate(a); hx.fillStyle=M.rtb?C_ALLY:C_WARN; hx.beginPath(); hx.moveTo(14*U,0); hx.lineTo(-7*U,8*U); hx.lineTo(-7*U,-8*U); hx.closePath(); hx.fill(); hx.restore(); } }
   hx.strokeStyle=C_HUD; hx.lineWidth=1.5*U;
@@ -2227,9 +2243,9 @@ function drawHUD(mode){
   let fxh=fwd.x,fzh=fwd.z; const fl=Math.hypot(fxh,fzh)||1; fxh/=fl; fzh/=fl;
   const blip=(pos,col,sz,sq)=>{ const dx=pos.x-P.pos.x, dz=pos.z-P.pos.z; let x=(dx*-fzh+dz*fxh)/RNG, y=(dx*fxh+dz*fzh)/RNG; const l=Math.hypot(x,y); if(l>1){x/=l;y/=l;}
     hx.fillStyle=col; const px=rx+x*rr, py=ry-y*rr; if(sq) hx.fillRect(px-sz,py-sz,sz*2,sz*2); else { hx.beginPath(); hx.arc(px,py,sz,0,7); hx.fill(); } return [px,py]; };
-  for(const e of ents){ if(!e.alive) continue; const c=e.team===0?C_ALLY:(e.air?C_WARN:C_GND); const q=blip(e.pos,c,(e.primary?3.4:2.6)*U,!e.air);
+  for(const e of ents){ if(!e.alive||!e.vis) continue; const c=e.team===0?C_ALLY:(e.air?C_WARN:C_GND); const q=blip(e.pos,c,(e.primary?3.4:2.6)*U,!e.air);
     if(e===tgt){ hx.strokeStyle='#fff'; hx.lineWidth=1; hx.strokeRect(q[0]-5*U,q[1]-5*U,10*U,10*U); hx.strokeStyle=C_HUD; hx.lineWidth=1.5*U; } }
-  for(const m of missiles) if(m.alive&&m.kind==='en') blip(m.pos,'#fff',1.5*U);
+  for(const m of missiles) if(m.alive&&m.kind==='en'&&losFree(P.pos,m.pos)) blip(m.pos,'#fff',1.5*U);
   hx.fillStyle=C_HUD; hx.beginPath(); hx.moveTo(rx,ry-6*U); hx.lineTo(rx+4*U,ry+4*U); hx.lineTo(rx-4*U,ry+4*U); hx.closePath(); hx.fill();
   txt(IMP?'7,6 nm':'14 km',rx,ry+rr+13*U,9,C_HUD,'center');
   // combustível
@@ -2238,9 +2254,9 @@ function drawHUD(mode){
     txt('COMB '+Math.round(P.fuel).toLocaleString('pt-BR')+' kg',rx-rr,iy+21*U,9,fc); D.hx=rx-rr; D.hy=iy+36*U; }
   // alvo e armas (canto superior direito)
   const ex=Wd-12*U; let ey=22*U;
-  if(tgt&&tgt.alive){ const d=tgt.pos.distanceTo(P.pos);
+  if(tgt&&tgt.alive){ const d=tgPos(tgt).distanceTo(P.pos);
     txt('ALVO',ex,ey,9,C_HUD,'right'); ey+=15*U; txt(tgt.name,ex,ey,12,tgt.air?C_WARN:C_GND,'right'); ey+=14*U;
-    txt(distTxt(d)+' · '+Math.max(0,Math.round(tgt.hp/tgt.maxhp*100))+'%',ex,ey,10,C_HUD,'right'); ey+=20*U;
+    txt(distTxt(d)+' · '+(tgt.vis?Math.max(0,Math.round(tgt.hp/tgt.maxhp*100))+'%':'SEM CONTATO'),ex,ey,10,C_HUD,'right'); ey+=20*U;
   }else{ txt('SEM ALVO',ex,ey,10,C_HUD,'right'); ey+=20*U; }
   for(let i=0;i<WEAP.length;i++){ if(i&&!loadNow[WEAP[i].id]) continue; const on=i===wIdx; hx.globalAlpha=on?1:.5;
     txt((on?'▶ ':'')+WEAP[i].name+'  '+ammo[i],ex,ey,on?11:9.5,ammo[i]?C_HUD:C_WARN,'right'); ey+=14*U; }
@@ -2579,10 +2595,10 @@ function rivalModelo(){
   const e=D.rival, m=clonaCaca(); m.position.copy(e.pos); m.quaternion.copy(e.mesh.quaternion); scene.remove(e.mesh); if(e.alive) scene.add(m); e.mesh=m; e.pos=m.position; gearPose(m,e.gearT);
 }
 function rivalNasce(x,z,yaw){
-  const e=D.rival=spawn({kind:'rival',name:'Adversário',air:true,team:1,r:22,hp:100,mesh:clonaCaca(),dir:new V3(),eng:.7,gearT:1,atira:false,vida:D.rvida});
+  const e=D.rival=spawn({kind:'rival',primary:true,name:'Adversário',air:true,team:1,r:22,hp:100,mesh:clonaCaca(),dir:new V3(),eng:.7,gearT:1,atira:false,vida:D.rvida});
   rivalPoe([x,Math.max(D_ALT,ground(x,z)+1200),z],[0,Math.sin(yaw/2),0,Math.cos(yaw/2)]);
 }
-function rivalPoe(p,q){ const e=D.rival; e.pos.fromArray(p); e.mesh.quaternion.fromArray(q).normalize(); e.dir.set(0,0,-1).applyQuaternion(e.mesh.quaternion); e.vel.copy(e.dir).multiplyScalar(260); e.gearT=1; e.atira=false; e.hp=100; gearPose(e.mesh,1); D.buf=[]; D.ultimo=agora(); }
+function rivalPoe(p,q){ const e=D.rival; e.pos.fromArray(p); e.seen=null; e.mesh.quaternion.fromArray(q).normalize(); e.dir.set(0,0,-1).applyQuaternion(e.mesh.quaternion); e.vel.copy(e.dir).multiplyScalar(260); e.gearT=1; e.atira=false; e.hp=100; gearPose(e.mesh,1); D.buf=[]; D.ultimo=agora(); }
 function rivalChega(m){
   const e=D.rival; if(!e||m.vida!==e.vida||m.n<=D.nRx) return; D.nRx=m.n; D.ultimo=agora();
   D.desvio=Math.min(D.desvio+.0005,agora()-m.tm); D.buf.push(m); while(D.buf.length>2&&m.tm-D.buf[0].tm>1) D.buf.shift(); e.hp=Math.max(1,m.hp);   // quem declara a queda é o próprio adversário
@@ -2608,7 +2624,7 @@ function duelComeca(){                                  // vale para a primeira 
   M={}; mTime=0; endRes=null; endT=0; msgs=[]; stats={shots:0,kills:0};
   M.base=addGround('base',0,12500,{team:0,hp:9999,name:'Porto Âmbar'}); P.rwy=M.base.pos.y+2;
   const an=D.papel==='anfitriao'; D.vida++; D.rvida++; D.desvio=Infinity; D.envT=0; D.buf=[];
-  duelPoe(0,an?D_DIST/2:-D_DIST/2,an?0:Math.PI); rivalNasce(0,an?-D_DIST/2:D_DIST/2,an?Math.PI:0); nextTarget();
+  duelPoe(0,an?D_DIST/2:-D_DIST/2,an?0:Math.PI); rivalNasce(0,an?-D_DIST/2:D_DIST/2,an?Math.PI:0); radarUpd(); nextTarget();
   state='play'; paused=false; $('panel').style.display='none'; $('touch').style.display=isTouch?'block':'none';
   say('DUELO · vence quem fizer 5 pontos');
 }
@@ -2702,7 +2718,7 @@ function simFrame(dt){   // um quadro da simulação (ao vivo ou refeito pelo re
     mTime+=dt; if(hitFlash>0) hitFlash-=dt;
     if(P.alive) updatePlayer(dt);
     const mi=curM(); if(mi.tick&&!endRes) mi.tick(mTime);
-    updateEnts(dt); updateProjectiles(dt);
+    updateEnts(dt); updateProjectiles(dt); radarUpd();
     if(!P.onGround&&P.airT>6) M.flew=true;
     if(!endRes){
       if(!M.rtb){ const r=mi.check(); if(r==='win'){ M.rtb=true; say('OBJETIVO CUMPRIDO'); say('Volte e pouse em Porto Âmbar'); beep(880,.15,.05); } else if(r) finish(false,r[1]); }
