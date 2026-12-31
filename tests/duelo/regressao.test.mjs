@@ -1,5 +1,5 @@
 // A campanha tem de voar exatamente como antes do duelo. referencia.json é do voo arcade, gravada com o index.html do main, que não tem duelo:
-//   GRAVA=676498e node --test tests/duelo/regressao.test.mjs
+//   GRAVA=4e76a3f node --test tests/duelo/regressao.test.mjs
 // A preferência "arc" no navegador só serve para gravar com versões antigas, que ainda tinham o modo realista.
 import {test} from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import {execFileSync} from 'node:child_process';
 import {subirArquivos,abreChrome,PARADO,SEMENTE,RAIZ} from './util.mjs';
