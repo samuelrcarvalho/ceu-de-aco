@@ -111,7 +111,7 @@ const isTouch=('ontouchstart' in window)||navigator.maxTouchPoints>0;
 
 /* ---------- cena ---------- */
 const glc=$('gl'), hudc=$('hud'), hx=hudc.getContext('2d');
-const GL2=!!window.WebGL2RenderingContext;      // com WebGL2 a cena é desenhada num alvo próprio já suavizado (nuvens volumétricas), então a tela não precisa suavizar de novo
+const GL2=!!document.createElement('canvas').getContext('webgl2');      // com WebGL2 a cena é desenhada num alvo próprio já suavizado (nuvens volumétricas), então a tela não precisa suavizar de novo
 const renderer=new THREE.WebGLRenderer({canvas:glc,antialias:!GL2});
 const DPR=Math.min(window.devicePixelRatio||1,2);
 renderer.setPixelRatio(DPR);
@@ -439,7 +439,12 @@ const NUV=GL2?(()=>{
   const out=pass(new THREE.ShaderMaterial({uniforms:U,depthTest:false,depthWrite:false,vertexShader:vs,fragmentShader:'uniform sampler2D tF; void main(){ gl_FragColor=vec4(texelFetch(tF,ivec2(gl_FragCoord.xy),0).rgb,1.0); }'}));
   scene.traverse(o=>{ if(o.isLight) o.layers.enable(1); });                    // mesmas luzes nas duas passadas, para os materiais não serem refeitos a cada quadro
   renderer.info.autoReset=false;                                               // os números de desenho somam todas as passadas do quadro
-  return {U,full,raw,low,march,blur,out,cam,v:new THREE.Vector3()};
+  // há nuvem no caminho entre a câmera e um ponto? Conta aproximada, só com o mapa de cobertura (as mesmas contas de dens(), sem o ruído)
+  const tapa=(a,b)=>{ for(let k=1;k<10;k++){ const t=k/10, h=(a.y+(b.y-a.y)*t-NV_Y0)/(NV_Y1-NV_Y0); if(h<=0||h>=1) continue;
+      const u=(a.x+(b.x-a.x)*t+U.vento.value)/61000+.37, v=(a.z+(b.z-a.z)*t)/61000+.37, i=(Math.floor((v-Math.floor(v))*W)*W+Math.floor((u-Math.floor(u))*W))*4, c=sstep(.44,.74,cd[i]/255);
+      if(c>.3&&h<.22+.78*c*(.35+.65*cd[i+1]/255)) return true; }
+    return false; };
+  return {tapa,U,full,raw,low,march,blur,out,cam,v:new THREE.Vector3()};
 })():null;
 function nvResize(){
   if(!NUV) return; const s=renderer.getDrawingBufferSize(NUV.U.fullS.value), k=Math.min(NV_ESC,NV_LINHAS/s.y);
@@ -449,10 +454,11 @@ function nvRender(){
   if(!NUV){ renderer.render(scene,camera); return; }
   renderer.info.reset(); NUV.U.vento.value=mTime*9;                            // vento pelo tempo da missão: o replay mostra as mesmas nuvens
   scene.updateMatrixWorld(); const y=camera.position.y;
-  // efeitos sem profundidade: camada 1 (por cima da nuvem) se estão perto ou se não há nuvem entre eles e a câmera; senão camada 0 (a nuvem cobre)
+  // efeitos sem profundidade: camada 1 (por cima da nuvem) se estão perto ou se não há nuvem entre eles e a câmera; senão camada 0 (a nuvem cobre).
+  // Os cirros, vistos de baixo, ficam sempre atrás dos cúmulos
   scene.traverseVisible(o=>{ const m=o.material; if(!m||!m.transparent||m.depthWrite||o.renderOrder===-20) return;
     const p=o.userData.nvPos||NUV.v.setFromMatrixPosition(o.matrixWorld);
-    o.layers.set((y<NV_Y0&&p.y<NV_Y0)||(y>NV_Y1&&p.y>NV_Y1)||p.distanceToSquared(camera.position)<250000?1:0); });
+    o.layers.set((y<NV_Y0&&p.y<NV_Y0)||(y>NV_Y1&&p.y>NV_Y1)||p.distanceToSquared(camera.position)<250000||(p.y<NV_Y1&&!NUV.tapa(camera.position,p))?1:0); });
   scene.autoUpdate=false;
   renderer.setRenderTarget(NUV.full); renderer.render(scene,camera);
   renderer.setRenderTarget(NUV.raw); renderer.render(NUV.march,NUV.cam);
