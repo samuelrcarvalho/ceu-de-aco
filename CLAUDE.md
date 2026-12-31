@@ -17,6 +17,8 @@ Jogo original de combate aéreo para navegador (nome, missões, armas e som pró
 
 ## Onde fica cada coisa em index.html
 - Terreno: `Hraw()` (mapa de cânion), `H()`, `ground()`, `slopeAt()`, `forestAt()`, `buildWorld()` (malha, shader de rocha, mar, nuvens), `TREES`.
+- Vegetação procedural: `TREES` (três camadas instanciadas em volta da câmera: árvores com impostor de longe, sub-bosque, capim), espécie por altitude/encosta/umidade/ruído em `treeKind()`. Qualidade e alcance: `VEG_NEAR`, `VEG_FAR`, `VEG_THIN` (raleamento de longe), `VEG_BUSH`, `VEG_GRASS`, `VEG_GRASS_N`, `VEG_MS`. `TREE_ST` é a grade das árvores (20 m) e muda a colisão.
+- As árvores COLIDEM: desenho (`genTrees()`) e colisão (`treeHit()`, copa por espécie em `TREE_HIT`) saem da mesma função `treeAt()`; densidade em `forestAt()` (mata até encostas de 32° a 40°, clareiras da base, da aproximação e dos alvos). Sub-bosque e capim são só visuais.
 - Avião: `raptorModel()` (reserva), `loadJetModel()` (glTF, trem de pouso, superfícies de comando), `moveSurfaces()`, `flameUpd()`.
 - Voo: `updatePlayer(dt)` — corrida no chão, decolagem, comando por carga G, estol, ar rarefeito, motor, pouso.
 - Câmeras: `CAMS`, `camSafe()`. A câmera ALVO (modo 3) mostra de perto o alvo selecionado (`camTg`), só imagem, sem mexer na simulação. Áudio: WebAudio sintetizado. Trilha sonora: `musicTick()`, `muStep()` (notas em `MU_CH` e `MU_LEAD`), volume em `MUSV`; volume dos demais sons em `SFXV` (`setSfx()`, ganho de `A.master`). Ajuda (tecla H): grupos de teclas em `HELP`, tela em `toggleHelp()`. HUD: funções `txt`, unidades em `setUnits`.
